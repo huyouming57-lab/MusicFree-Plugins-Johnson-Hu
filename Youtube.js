@@ -19,7 +19,8 @@ const CLIENT = {
   hl: "en",
   gl: "US"
 };
-const cache = new Map(), searches = new Map();
+const searches = new Map();
+const restrictions = new Map();
 
 function fail(message) {
   return new Error("YouTube：" + message);
@@ -50,7 +51,7 @@ function text(v) {
 async function request(url, data, config) {
   const opts = Object.assign({
     headers: HEADERS,
-    timeout: 10000
+    timeout: 6500
   }, config);
   try {
     return (data
@@ -86,50 +87,90 @@ function json(html, name) {
   }
 }
 
-async function memo(key, work, ttl) {
-  const old = cache.get(key);
-  if (old && old.task) return old.task;
-  if (old && old.until > Date.now()) {
-    if (old.error) throw old.error;
-    return old.value;
-  }
-  const row = {};
-  cache.set(key, row);
-  row.task = (async function() {
-    try {
-      row.value = await work();
-      row.until = Date.now() + ttl;
-      return row.value;
-    } catch (e) {
-      row.error = e;
-      row.until = Date.now() + (ttl ? 2000 : 0);
-      throw e;
-    } finally {
-      delete row.task;
-      while (cache.size > 30) cache.delete(cache.keys().next().value);
-    }
-  })();
+// Share requests during lookups. Keep only a bounded set of short-lived results
+// in memory. An invalidated or rejected request must not poison future attempts.
+const recent = new Map();
+function shared(key, ttlMs, run) {
+  const prior = recent.get(key);
+  if (prior && (prior.pending || Date.now() < prior.until)) return prior.task;
+  const row = { pending: true, until: 0 };
+  row.task = Promise.resolve().then(run).then(value => {
+    row.pending = false;
+    row.until = Date.now() + ttlMs;
+    if (!ttlMs && recent.get(key) === row) recent.delete(key);
+    return value;
+  }, error => {
+    if (recent.get(key) === row) recent.delete(key);
+    throw error;
+  });
+  recent.set(key, row);
+  while (recent.size > 40) recent.delete(recent.keys().next().value);
   return row.task;
 }
 
+// Prefer the first candidate. Start the backup only on failure or a slow
+// response. Never wait for a slow sibling once a checked source is available.
+function firstUsable(pair, probe, client) {
+  return new Promise(resolve => {
+    let done = false, started = 0, pending = 0, timer;
+    const tokens = [];
+    function start() {
+      if (done || started >= pair.length) return;
+      const item = pair[started++];
+      const token = client.CancelToken && client.CancelToken.source();
+      if (token) tokens.push(token);
+      pending++;
+      Promise.resolve().then(() => probe(item,token)).catch(() => null).then(result => {
+        pending--;
+        if (done) return;
+        if (result) {
+          done = true;
+          clearTimeout(timer);
+          tokens.forEach(t => { if (t !== token) t.cancel("alternate-ready"); });
+          resolve(result);
+        } else if (started < pair.length) {
+          clearTimeout(timer);
+          start();
+        } else if (!pending) {
+          done = true;
+          resolve(null);
+        }
+      });
+    }
+    if (pair.length > 1) timer = setTimeout(start, 350);
+    start();
+  });
+}
+
+// MusicFree may retry each quality after an access refusal. A brief per-video
+// cooldown prevents repeating the same request for every quality.
+function rememberBlock(id, error) {
+  if (restrictions.size >= 24) restrictions.delete(restrictions.keys().next().value);
+  restrictions.set(id, { error, until: Date.now() + (/HTTP 429/.test(error.message) ? 60000 : 10000) });
+  return error;
+}
+
 async function player(id) {
-  return memo("player:" + id, async function() {
+  const block = restrictions.get(id);
+  if (block && block.until > Date.now()) throw block.error;
+  restrictions.delete(id);
+  return shared("player:" + id, 15000, async function() {
     let r;
     try {
       r = await request(
-      ROOT + "/youtubei/v1/player?prettyPrint=false",
-      { videoId: id, context: { client: CLIENT } },
-      {
-        timeout: 4200,
-        headers: Object.assign({}, HEADERS, {
-          "content-type": "application/json",
-          "x-youtube-client-name": "101",
-          "x-youtube-client-version": "1.02"
-        })
-      }
-    );
+        ROOT + "/youtubei/v1/player?prettyPrint=false",
+        { videoId: id, context: { client: CLIENT } },
+        {
+          timeout: 4200,
+          headers: Object.assign({}, HEADERS, {
+            "content-type": "application/json",
+            "x-youtube-client-name": "101",
+            "x-youtube-client-version": "1.02"
+          })
+        }
+      );
     } catch (e) {
-      if (/HTTP (401|403|429)/.test(e.message)) throw e;
+      if (/HTTP (401|403|429)/.test(e.message)) throw rememberBlock(id,e);
     }
     // Public watch page fallback when the API schema or client version changes.
     if (!r || !r.playabilityStatus || (r.playabilityStatus.status==="OK" && !r.streamingData)) {
@@ -139,20 +180,21 @@ async function player(id) {
     if (!r || typeof r !== "object") throw fail("播放器返回格式异常");
     const status = r.playabilityStatus || {};
     if (status.status && status.status !== "OK") {
-      throw fail(status.reason || "视频需要登录或当前无法播放");
+      throw rememberBlock(id,fail(status.status + " " + (status.reason || "视频需要登录或当前无法播放")));
     }
     if (r.videoDetails && r.videoDetails.videoId !== id) {
       throw fail("返回的视频与原歌曲不一致");
     }
     return r;
-  }, 15000);
+  });
 }
 
 async function getMediaSource(item, quality) {
   const id = idOf(item && item.id) || idOf(item && item.videoId) || idOf(item && item.url);
   if (!id) throw fail("歌曲 ID 无效");
 
-  return memo("source:" + id + ":" + quality, async function() {
+  // Do not cache a resolved URL across native retries.
+  return shared("source:" + id + ":" + quality, 0, async function() {
     const end = Date.now()+9000;
     const r = await player(id), stream = r.streamingData || {}, list = [];
     const target = quality === "low" ? 64000 :
@@ -215,20 +257,19 @@ async function getMediaSource(item, quality) {
       throw fail("没有直接音源；此视频可能要求签名、播放令牌或登录验证");
     }
 
-    const choices = valid.filter(function(f, i, all) {
-      return all.findIndex(function(v) {
-        return v.rank === f.rank;
-      }) === i;
-    }).slice(0, 3);
-
+    // A second bitrate of the same codec can still be healthy. Keep the
+    // requested quality first, and only try HLS after direct audio.
+    const direct = valid.filter((f,i,all) => !f.hls && all.findIndex(g=>g.url===f.url)===i);
+    const choices = direct.slice(0,2);
+    const alternative = direct.find(f=>!choices.includes(f) && f.rank!==direct[0].rank);
+    if (alternative) choices.push(alternative);
     let last;
-    for (const f of choices) {
-      const cancel = http.CancelToken && http.CancelToken.source();
+    async function probe(f, cancel) {
+      const left = end - Date.now();
+      if (left < 150) return null;
       try {
-        const left = end - Date.now();
-        if (left < 150) break;
         const check = await http.get(f.url, {
-          headers: f.hls ? HEADERS : Object.assign({}, HEADERS, {Range:"bytes=0-511"}),
+          headers: f.hls ? HEADERS : Object.assign({}, HEADERS, {Range:"bytes=0-511","Accept-Encoding":"identity"}),
           timeout: Math.min(2100,left),
           responseType: f.hls ? "text" : "arraybuffer",
           cancelToken: cancel && cancel.token,
@@ -237,29 +278,35 @@ async function getMediaSource(item, quality) {
             if (e.loaded > 65536 && cancel) cancel.cancel("probe-limit");
           }
         });
-
-        const mime = String(
-          check.headers && check.headers["content-type"] || ""
-        ).toLowerCase();
-
-        if (!(check.status >= 200 && check.status < 300) ||
-            (f.hls
-              ? !/^\s*#EXTM3U/.test(String(check.data))
-              : !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/.test(mime))) {
-          throw fail("音源返回非媒体内容");
+        const mime = String(check.headers && check.headers["content-type"] || "").toLowerCase();
+        const cr = check.headers && check.headers["content-range"];
+        if (![200,206].includes(check.status) || (f.hls
+          ? !/^\s*#EXTM3U/.test(String(check.data))
+          : !check.data || !check.data.byteLength ||
+            !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/.test(mime) ||
+            (cr && !/^bytes 0-/i.test(cr)))) {
+          throw fail("音源返回非媒体内容或分段错误");
         }
-        // An open-ended initial range is for progressive audio only.
         // Never attach Range to a manifest or its child requests.
         const playback = f.hls ? HEADERS : Object.assign({},HEADERS,{Range:"bytes=0-"});
-        return { url: f.url, headers: playback, maxAge: 0 };
+        return { url:f.url, headers:playback, maxAge:0 };
       } catch (e) {
-        last = e.response
-          ? fail("音源 HTTP " + e.response.status + "，可能需要播放验证")
-          : fail("音源检测失败或超时");
+        last = e.response ? fail("音源 HTTP " + e.response.status) : fail("音源检测失败或超时");
+        return null;
       }
     }
+    for (let i=0; i<choices.length && Date.now()<end; i+=2) {
+      const ok = await firstUsable(choices.slice(i,i+2),probe,http);
+      if (ok) return ok;
+    }
+    const manifest = valid.find(f=>f.hls);
+    if (manifest && Date.now()<end) {
+      const ok = await firstUsable([manifest],probe,http);
+      if (ok) return ok;
+    }
+    recent.delete("player:"+id);
     throw last || fail("音源解析超时");
-  }, 0);
+  });
 }
 
 async function importMusicItem(value) {
@@ -339,7 +386,8 @@ function parseSearch(root) {
     });
   }
 
-  visit(root);
+  const primary = root.contents && root.contents.twoColumnSearchResultsRenderer;
+  visit(primary && primary.primaryContents || root);
   return { data: data, next: next };
 }
 
@@ -362,56 +410,61 @@ async function search(query, page, type) {
 
   for (let p = 1; p <= page; p++) {
     if (s.pages[p]) continue;
-    let result;
+    const previous = p>1 && s.pages[p-1];
+    if (p>1 && (!previous || !previous.next)) return { isEnd:true,data:[] };
+    s.pages[p] = await shared("page:"+JSON.stringify([query,p]),0,async () => {
+      let result;
 
-    if (p === 1) {
-      const html = await request(
-        ROOT + "/results?search_query=" + encodeURIComponent(query)
-      );
-      if (typeof html !== "string") throw fail("搜索页面异常");
+      if (p === 1) {
+        const html = await request(
+          ROOT + "/results?search_query=" + encodeURIComponent(query)
+        );
+        if (typeof html !== "string") throw fail("搜索页面异常");
 
-      const version = (
-        html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || []
-      )[1];
-      const visitor = (
-        html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/) || []
-      )[1];
+        const version = (
+          html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || []
+        )[1];
+        const visitor = (
+          html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/) || []
+        )[1];
 
-      s.client = {
-        clientName: "WEB",
-        clientVersion: version,
-        visitorData: visitor,
-        hl: "en",
-        gl: "US"
-      };
+        s.client = {
+          clientName: "WEB",
+          clientVersion: version,
+          visitorData: visitor,
+          hl: "en",
+          gl: "US"
+        };
 
-      result = json(html, "ytInitialData");
-      if (!result) throw fail("没有读取到搜索结果，可能需要网站访问验证");
-    } else {
-      const token = s.pages[p - 1].next;
-      if (!token) return { isEnd: true, data: [] };
-      if (!s.client.clientVersion) throw fail("未取得搜索分页参数，请重新搜索");
+        result = json(html, "ytInitialData");
+        if (!result) throw fail("没有读取到搜索结果，可能需要网站访问验证");
+      } else {
+        const token = previous.next;
+        if (!s.client.clientVersion) throw fail("未取得搜索分页参数，请重新搜索");
 
-      result = await request(
-        ROOT + "/youtubei/v1/search?prettyPrint=false",
-        { context: { client: s.client }, continuation: token },
-        {
-          headers: Object.assign({}, HEADERS, {
-            "content-type": "application/json",
-            "x-youtube-client-name": "1",
-            "x-youtube-client-version": s.client.clientVersion
-          }, s.client.visitorData
-            ? { "x-goog-visitor-id": s.client.visitorData }
-            : {})
-        }
-      );
-    }
-    s.pages[p] = parseSearch(result);
+        result = await request(
+          ROOT + "/youtubei/v1/search?prettyPrint=false",
+          { context: { client: s.client }, continuation: token },
+          {
+            headers: Object.assign({}, HEADERS, {
+              "content-type": "application/json",
+              "x-youtube-client-name": "1",
+              "x-youtube-client-version": s.client.clientVersion
+            }, s.client.visitorData
+              ? { "x-goog-visitor-id": s.client.visitorData }
+              : {})
+          }
+        );
+      }
+      const parsed = parseSearch(result);
+      parsed.data = ordered(query,parsed.data);
+      return parsed;
+    });
   }
 
   return {
-    isEnd: !s.pages[page].next,
-    data: ordered(query, s.pages[page].data)
+    isEnd: page>=10 || !s.pages[page].next,
+    data: s.pages[page].data.map(x=>Object.assign({},x))
   };
 }
 
@@ -623,7 +676,7 @@ module.exports = {
   getLyric: autoLyric,
   platform: "Youtube",
   author: "Johnson Hu",
-  version: "3.1.1",
+  version: "3.1.2",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

@@ -18,6 +18,61 @@ const headers = {
   referer: "https://www.bilibili.com/",
 };
 
+// Share requests during lookups. Keep only a bounded set of short-lived results
+// in memory. An invalidated or rejected request must not poison future attempts.
+const recent = new Map();
+function shared(key, ttlMs, run) {
+  const prior = recent.get(key);
+  if (prior && (prior.pending || Date.now() < prior.until)) return prior.task;
+  const row = { pending: true, until: 0 };
+  row.task = Promise.resolve().then(run).then(value => {
+    row.pending = false;
+    row.until = Date.now() + ttlMs;
+    if (!ttlMs && recent.get(key) === row) recent.delete(key);
+    return value;
+  }, error => {
+    if (recent.get(key) === row) recent.delete(key);
+    throw error;
+  });
+  recent.set(key, row);
+  while (recent.size > 40) recent.delete(recent.keys().next().value);
+  return row.task;
+}
+
+// Prefer the first candidate. Start the backup only on failure or a slow
+// response. Never wait for a slow sibling once a checked source is available.
+function firstUsable(pair, probe, client) {
+  return new Promise(resolve => {
+    let done = false, started = 0, pending = 0, timer;
+    const tokens = [];
+    function start() {
+      if (done || started >= pair.length) return;
+      const item = pair[started++];
+      const token = client.CancelToken && client.CancelToken.source();
+      if (token) tokens.push(token);
+      pending++;
+      Promise.resolve().then(() => probe(item,token)).catch(() => null).then(result => {
+        pending--;
+        if (done) return;
+        if (result) {
+          done = true;
+          clearTimeout(timer);
+          tokens.forEach(t => { if (t !== token) t.cancel("alternate-ready"); });
+          resolve(result);
+        } else if (started < pair.length) {
+          clearTimeout(timer);
+          start();
+        } else if (!pending) {
+          done = true;
+          resolve(null);
+        }
+      });
+    }
+    if (pair.length > 1) timer = setTimeout(start, 350);
+    start();
+  });
+}
+
 let visitor;
 let visitorUntil = 0;
 let keys;
@@ -76,13 +131,13 @@ function data(value, operation) {
   return value.data;
 }
 
-async function cookie() {
+async function cookie(end) {
   if (visitor && Date.now() < visitorUntil) {
     return visitor;
   }
 
   const result = data(
-    await get("/x/frontend/finger/spi"),
+    await get("/x/frontend/finger/spi",undefined,undefined,end),
     "访客信息"
   );
 
@@ -108,7 +163,7 @@ const MIXIN = [
 
 async function sign(params, end) {
   if (!keys || Date.now() >= keysUntil) {
-    const nav = await get("/x/web-interface/nav",undefined,undefined,end);
+    const nav = await shared("nav",0,()=>get("/x/web-interface/nav",undefined,undefined,end));
     const images = nav.data && nav.data.wbi_img;
 
     if (!images || !images.img_url || !images.sub_url) {
@@ -176,9 +231,7 @@ async function searchBase(keyword, page, type) {
     referer: "https://search.bilibili.com/",
   };
 
-  try {
-    searchHeaders.cookie = await cookie();
-  } catch (error) {}
+  const end = Date.now()+7500;
 
   const params = {
     keyword: keyword,
@@ -190,36 +243,20 @@ async function searchBase(keyword, page, type) {
     web_location: 1430654,
   };
 
-  const errors = [];
-
+  // Establish the public visitor once. The public search normally needs
+  // no signing metadata, so defer the extra nav request to the fallback.
+  const visitorCookie = await shared("visitor",0,()=>cookie(end)).catch(()=>"");
+  if (visitorCookie) searchHeaders.cookie = visitorCookie;
   try {
-    return searchResult(
-      await get(
-        "/x/web-interface/wbi/search/type",
-        await sign(params),
-        searchHeaders
-      )
-    );
-  } catch (error) {
-    keysUntil = 0;
-    errors.push(error.message);
+    return searchResult(await get("/x/web-interface/search/type", params, searchHeaders, end));
+  } catch (err) {
+    if (err.response && [401,403,412,429].includes(err.response.status)) throw err;
+    if (/接口要求验证|\(-412\)|\(-352\)/.test(err.message)) throw err;
   }
-
-  try {
-    return searchResult(
-      await get(
-        "/x/web-interface/search/type",
-        params,
-        searchHeaders
-      )
-    );
-  } catch (error) {
-    errors.push(error.message);
-  }
-
-  throw new Error(
-    "Bilibili：搜索暂不可用。" + errors.join("；")
-  );
+  const signed = await sign(params,end);
+  const response = await get("/x/web-interface/wbi/search/type",signed,searchHeaders,end);
+  if (response.code===-403) keysUntil=0;
+  return searchResult(response);
 }
 
 function https(value) {
@@ -279,11 +316,9 @@ async function search(keyword, page, type) {
     return {isEnd:true, data:page===1 ? [await importMusicItem(keyword)] : []};
   const artist = type === "artist";
 
-  const result = await searchBase(
-    keyword,
-    page,
-    artist ? "bili_user" : "video"
-  );
+  const kind = artist ? "bili_user" : "video";
+  const result = await shared(JSON.stringify([kind,keyword,page]),60000,
+    ()=>searchBase(keyword,page,kind));
 
   const items = result.result;
   const count = Number(result.numPages);
@@ -330,17 +365,20 @@ function videoParams(item) {
   );
 }
 
-async function pages(item, end) {
-  const result = data(
-    await get("/x/player/pagelist", videoParams(item), undefined, end),
-    "视频分P"
-  );
+function pages(item, end) {
+  const params=videoParams(item);
+  return shared("pages:"+JSON.stringify(params),180000,async () => {
+    const result = data(
+      await get("/x/player/pagelist", params, undefined, end),
+      "视频分P"
+    );
 
-  if (!Array.isArray(result) || !result.length) {
-    throw new Error("Bilibili：视频分P不可用");
-  }
+    if (!Array.isArray(result) || !result.length) {
+      throw new Error("Bilibili：视频分P不可用");
+    }
 
-  return result;
+    return result;
+  });
 }
 
 function audioUrls(item) {
@@ -375,27 +413,31 @@ async function importMusicItem(value) {
 }
 
 async function getMediaSource(item, quality) {
+  const key = JSON.stringify([videoParams(item),item.cid || null,quality || "standard"]);
+  return shared("resolve:"+key,0,()=>resolveAudio(item,quality));
+}
+
+async function resolveAudio(item, quality) {
   const end = Date.now()+9000;
   const params = videoParams(item);
   const cid = item.cid || (await pages(item,end))[0].cid;
   if (!cid) throw new Error("Bilibili：没有分 P 编号");
   const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
-  let result;
-  try {
-    result = data(await get("/x/player/playurl",args,undefined,end),"播放");
-  } catch (e) {
-    if (!/\(-403\)|\(-400\)|\(-404\)|404|接口响应异常/.test(e.message)) throw e;
-    result = data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
-  }
+  const metaKey = "play:"+JSON.stringify(args);
+  const result = await shared(metaKey,15000,async () => {
+    try {
+      return data(await get("/x/player/playurl",args,undefined,end),"播放");
+    } catch (e) {
+      if (!/\(-403\)|\(-400\)|\(-404\)|404|接口响应异常/.test(e.message)) throw e;
+      return data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
+    }
+  });
   const target = {low:64000, standard:128000, high:192000, super:320000}[quality] || 128000;
   const audio = (result.dash && result.dash.audio || []).filter(a=>a && audioUrls(a).length)
     .sort((a,b)=> Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
   const playbackHeaders = {"User-Agent":headers["user-agent"],
     Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
-  // Probe at most two CDNs of the same representation concurrently.
-  // A HEAD success is a preference only: many working CDNs reject HEAD.
-  async function probe(url) {
-    const token = axios.CancelToken && axios.CancelToken.source();
+  async function probe(url,token) {
     try {
       const check = await axios.get(url, {
         headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
@@ -412,29 +454,25 @@ async function getMediaSource(item, quality) {
     } catch (_) { return null; }
   }
   for (const track of audio) {
-    const urls = audioUrls(track).filter(u=>/^https:\/\/[^/]+\//i.test(u) &&
-      !/\.(m3u8|mpd)(?:\?|$)/i.test(u));
-    for (let i=0;i<urls.length && Date.now()<end-120;i+=2) {
-      const ok = (await Promise.all(urls.slice(i,i+2).map(probe))).filter(Boolean);
-      if (!ok.length) continue;
-      let url = ok[0];
-      if (ok.length>1 && end-Date.now()>900 && axios.head) {
-        const direct = await Promise.all(ok.map(async u=>{
-          try {
-            const h = await axios.head(u,{headers:playbackHeaders,timeout:700});
-            return h.status===200 && /^(audio|video|application)\//i.test(h.headers["content-type"]||"") ? 2 : 0;
-          } catch (e) {
-            // HTTP 567 on HEAD was observed alongside working open-ended GETs.
-            return e.response && e.response.status === 567 ? 1 : 0;
-          }
-        }));
-        url = ok[direct.indexOf(Math.max(...direct))];
+    // Prefer the first-party CDN. Some mirrors accept a 512-byte probe
+    // but reject open-ended requests. Do not select solely on mirror latency.
+    const urls = audioUrls(track).filter(u=>{
+      if (!/^https:\/\/[^/]+\//i.test(u) || /\.(m3u8|mpd)(?:\?|$)/i.test(u)) return false;
+      const expires=Number((u.match(/[?&]deadline=(\d+)/)||[])[1]);
+      return !expires || expires*1000>Date.now()+30000;
+    });
+    const native = urls.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.)*bilivideo\.com\//i.test(u));
+    const other = urls.filter(u=>!native.includes(u));
+    for (const group of [native,other]) {
+      for (let i=0;i<group.length && Date.now()<end-120;i+=2) {
+        const url = await firstUsable(group.slice(i,i+2),probe,axios);
+        if (!url) continue;
+        // The player needs the full resource, not the probe window.
+        return {url,headers:Object.assign({},playbackHeaders,{Range:"bytes=0-"}),maxAge:0};
       }
-      // Initial Media3 GET may omit Range. Request the entire stream, never
-      // forward the 512-byte probe window. Media3 supplies its own seek range.
-      return {url,headers:Object.assign({},playbackHeaders,{Range:"bytes=0-"}),maxAge:0};
     }
   }
+  recent.delete(metaKey);
   throw new Error("Bilibili：没有可用音频直链，请检查地区、权限或网络");
 }
 
@@ -912,7 +950,7 @@ module.exports = {
   getLyric: autoLyric,
   platform: "bilibili",
   author: "Johnson Hu",
-  version: "3.1.1",
+  version: "3.1.2",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

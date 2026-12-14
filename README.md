@@ -12,8 +12,8 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 | 单独安装（复制链接） | 版本 | 用法 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.1 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.1 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.2 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.2 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 2.1.0 | 搜索并关联同步歌词，例 `Adele - Hello \| 4:55` |
 
 GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「从本地文件安装」。安装前请备份。保留原平台名和歌曲 ID，不会重写已有歌单。其他平台的歌曲仍需对应插件。
@@ -26,12 +26,19 @@ GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「�
 - 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
 - 上游接口会变动，可通过订阅源更新。离线回归测试可运行 `node test.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
 
-## 3.1.1 播放与下载修正
+## 3.1.2 搜索和取源提速
 
-通过「同步订阅源」更新两个音源插件，确认版本为 3.1.1 后重新打开应用，选一首未下载的歌曲测试。不需要删除歌单、已下载文件或原有歌词关联。
+通过「同步订阅源」更新两个音源插件，确认版本为 3.1.2 后重新打开应用，选一首未下载的歌曲测试。不需要删除歌单、已下载文件或原有歌词关联。
 
-- 两个音源插件将直接音频的首次请求设为 `Range: bytes=0-`，不把 512 字节的预检范围交给播放器。HLS 清单不附加这个请求头。缩短取源等待时间，B 站并行检查同一音轨的主备节点。
-- 在测试网络上，同一条 B 站音源不带 Range 时返回 HTTP 567，带上后返回 206，完整读取及解码成功。YouTube 在测试网络返回 HTTP 403，仅通过模拟回归。以上结果不代替 Android 真机验证。
+- bilibili 优先使用公开搜索接口。访客信息按需获取，同一关键词、类型、页码的结果在内存保留 60 秒。优先检测 B 站音频节点，减少等待备用节点的时间。重复取源仍会检测媒体响应。
+- Youtube 合并同时发出的相同搜索，首选音频地址失败或超过 350 毫秒未响应时尝试备用地址。收到登录要求后，同一视频短时间内不再重复申请不同音质。此版本不采集账号、密码或浏览器 Cookie。
+- [YouTube 在线测试记录](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49247514219) 使用 Blender Foundation 的 Big Buck Bunny。搜索命中，播放器响应为 `LOGIN_REQUIRED`，未取得音频，因此在线播放和下载未通过验证。不同网络、视频和设备的结果可能不同。
+- [在线测试脚本](youtube-online.cjs) 可在安装 Node.js、FFmpeg 与 axios 1.21.1 的环境运行 `node youtube-online.cjs`。脚本只在手动运行时测试固定的公开视频，无定时任务。成功需取得音源并解码音频，登录限制或网络错误会报告失败。音频只在内存中处理。
+
+## 3.1.1 播放与下载修正（保留）
+
+- 两个音源插件将直接音频的首次请求设为 `Range: bytes=0-`，不把 512 字节的预检范围交给播放器。HLS 清单不附加这个请求头。播放前检查音频响应。
+- 在测试网络上，同一条 B 站音源不带 Range 时返回 HTTP 567，带上后返回 206，完整读取及解码成功。以上结果不代替 Android 真机验证。
 - **官方 Android v1.0.0 的下载器会移除插件传入的 Range**。需要此请求头的音源可能仍会下载失败。部分设备拖动时还可能发出重复的范围请求。订阅只能更新插件，不能更改应用原生代码。
 
 ### 可选 Android 源码补丁

@@ -22,6 +22,54 @@ const video="abc12345678";
 const mock = (id,title)=>({videoRenderer:{videoId:id,title:{simpleText:title},ownerText:"Band",lengthText:"3:15"}});
 const lrc="[00:02.30]second\n[00:01.00][00:04.25]first";
 const record={trackName:"Song",artistName:"Band",duration:195,syncedLyrics:lrc,id:7};
+async function latencyTests(){
+  const original = http.get;
+  let count=0;
+  http.get=async(url,c)=>{count++;return original(url,c);};
+  const rows=await Promise.all([1,2,3].map(()=>y.search("same query",1,"music")));
+  assert.equal(count,1,"identical YouTube lookups must share requests");
+  rows[0].data[0].title="modified";
+  assert.notEqual(rows[1].data[0].title,"modified");
+  let denied=0;
+  http.post=async()=>{denied++;return {data:{playabilityStatus:{status:"LOGIN_REQUIRED"}}}};
+  for (const q of ["standard","high","low"]) {
+    await assert.rejects(y.getMediaSource({id:"needLogin01"},q),/LOGIN_REQUIRED/);
+  }
+  assert.equal(denied,1,"changing quality cannot clear a login requirement");
+  const calls=[];
+  http.get=async(url,c)=>{
+    calls.push(url);
+    if(url.includes("/spi"))return {data:{code:0,data:{b_3:"one",b_4:"two"}}};
+    if(url.includes("/search/type")){
+      assert(c.headers.cookie);
+      return {data:{code:0,data:{numPages:1,result:[{title:"Song",author:"Band",bvid:"BV1234567890",duration:"3:15"}]}}};
+    }
+    return original(url,c);
+  };
+  const b1=await Promise.all([1,2,3].map(()=>b.search("Song",1,"music")));
+  assert.equal(b1[0].data[0].id,"BV1234567890");
+  assert.equal(calls.length,2);
+  await b.search("Song",1,"music");
+  assert.equal(calls.length,2,"warm search must reuse results");
+  calls.length=0;
+  await Promise.all([1,2].map(()=>b.getMediaSource(b1[0].data[0],"standard")));
+  assert.equal(calls.filter(x=>x.includes("/pagelist")||x.includes("/playurl")).length,0);
+  assert.equal(calls.length,2,"reuse metadata but check media again");
+  const sample="sample12345";
+  http.post=async()=>({data:{playabilityStatus:{status:"OK"},videoDetails:{videoId:sample},streamingData:{adaptiveFormats:["primary","backup"].map((n,i)=>({url:"https://cdn.googlevideo.com/"+n,mimeType:"audio/mp4",bitrate:128000-i*32000}))}}});
+  let cancel;
+  http.CancelToken={source:()=>({token:{},cancel:()=>{if(cancel)cancel()}})};
+  http.get=async url=>{
+    if(url.endsWith("primary"))return new Promise((resolve,reject)=>{cancel=()=>reject(Error("cancelled"))});
+    return media;
+  };
+  const timer=setTimeout(()=>{throw Error("slow primary blocked backup")},3000);
+  try{
+    const good=await y.getMediaSource({id:sample},"standard");
+    assert(good.url.endsWith("/backup"));
+  }finally{clearTimeout(timer)}
+}
+
 async function test(){
   http.get=async(url,c)=>{
     if(url.includes("lrclib.net")) return {data:[{...record,id:8,duration:245},record]};
@@ -65,6 +113,7 @@ async function test(){
   assert.equal(await b.getLyric({title:"Song",artist:"Band",duration:100}),null);
   env.autoLyric="false";
   assert.equal(await y.getLyric({title:"Song",artist:"Band",duration:195}),null);
+  await latencyTests();
   console.log("OK");
 }
 test().catch(e=>{ console.error(e); process.exitCode=1; });
