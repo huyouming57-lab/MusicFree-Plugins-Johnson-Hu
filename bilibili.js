@@ -356,6 +356,8 @@ function videoParams(item) {
       throw new Error("Bilibili：视频编号无效或冲突");
     return { bvid: "BV" + bv.slice(2) };
   }
+  if (item.aid && /^av\d+$/i.test(id) && id.slice(2)!==String(item.aid))
+    throw new Error("Bilibili：AV 编号冲突");
   const av = item.aid || (/^av\d+$/i.test(id) && id.slice(2));
   if (av && /^[1-9]\d*$/.test(av)) return { aid: av };
   throw new Error("Bilibili：缺少明确的 BV 或 AV 编号，保留原曲等待手动确认");
@@ -363,7 +365,12 @@ function videoParams(item) {
 
 async function partId(item, end) {
   const id = String(item.id || "");
-  if (item.cid && /^[1-9]\d*$/.test(item.cid)) return item.cid;
+  if (item.cid != null && item.cid !== "") {
+    if (!/^[1-9]\d*$/.test(item.cid) ||
+        (/^\d+$/.test(id) && id!==String(item.aid) && id!==String(item.cid)))
+      throw new Error("Bilibili：分 P 编号无效或冲突");
+    return item.cid;
+  }
   const list = await pages(item, end);
   if (/^\d+$/.test(id) && id !== String(item.aid)) {
     const found = list.find(part => String(part.cid) === id);
@@ -395,7 +402,7 @@ function pages(item, end) {
 function audioUrls(item) {
   return [item.baseUrl, item.base_url]
     .concat(item.backupUrl || [], item.backup_url || [])
-    .filter(Boolean)
+    .filter(u=>typeof u==="string" && u.length>0)
     .map(https)
     .filter(function (url, index, all) {
       return all.indexOf(url) === index;
@@ -414,7 +421,8 @@ async function importMusicItem(value) {
   const item = media(info);
   item.id = info.bvid;
   delete item.cid;
-  const p = Number((text.match(/[?&]p=(\d+)/)||[])[1] || 1);
+  const p = Number((text.match(/[?&]p=([^&#]*)/)||[null,1])[1]);
+  if (!Number.isInteger(p) || p<1) throw new Error("分 P 不存在");
   if (info.pages && info.pages.length > 1 || p !== 1) {
     const part = (info.pages || [])[p-1];
     if (!part) throw new Error("分 P 不存在");
@@ -477,8 +485,10 @@ async function resolveAudio(item, quality, end) {
       return data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
     }
   });
+  if (result.cid && String(result.cid)!==String(cid)) throw new Error("Bilibili：分 P 返回不匹配");
   const target = {low:64000, standard:128000, high:192000, super:320000}[quality] || 128000;
-  const audio = (result.dash && result.dash.audio || []).filter(a=>a && audioUrls(a).length)
+  const tracks = result.dash && result.dash.audio;
+  const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && audioUrls(a).length)
     .sort((a,b)=> Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
   const playbackHeaders = {"User-Agent":headers["user-agent"],
     Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
@@ -506,12 +516,23 @@ async function resolveAudio(item, quality, end) {
     // Prefer the first-party CDN. Some mirrors accept a 512-byte probe
     // but reject open-ended requests. Do not select solely on mirror latency.
     const urls = audioUrls(track).filter(u=>{
-      if (!/^https:\/\/[^/]+\//i.test(u) || /\.(m3u8|mpd)(?:\?|$)/i.test(u)) return false;
+      if (!/^https:\/\/(?:[a-z0-9-]+\.)*(?:bilivideo\.(?:com|cn)|biliapi\.net|akamaized\.net|bilibili\.com)\//i.test(u) || /\.(m3u8|mpd)(?:\?|$)/i.test(u)) return false;
       const expires=Number((u.match(/[?&]deadline=(\d+)/)||[])[1]);
       return !expires || expires*1000>Date.now()+30000;
     });
     const native = urls.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.)*bilivideo\.com\//i.test(u));
     const other = urls.filter(u=>!native.includes(u));
+    // The app removes Range before its initial download. Prefer a mirror
+    // accepting a full request when several native mirrors are available.
+    if (native.length>1 && axios.head && Date.now()<end-1900) {
+      const checks = await Promise.all(native.slice(0,2).map(async url=>{
+        try {
+          const r=await axios.head(url,{headers:playbackHeaders,timeout:remaining(end,750)});
+          return r.status===200 && /^(audio|video)\//.test(r.headers["content-type"] || "");
+        } catch (_) { return false; }
+      }));
+      if (!checks[0] && checks[1]) native.unshift(native.splice(1,1)[0]);
+    }
     for (const group of [native,other]) {
       for (let i=0;i<group.length && Date.now()<end-120;i+=2) {
         const url = await firstUsable(group.slice(i,i+2),probe,axios);
@@ -907,10 +928,11 @@ function fold(s) {
 }
 
 function variants(s) {
+  s = simplify(s);
   return [/\blive\b|现场|現場|ライブ|라이브/i, /\bcover\b|翻唱|カバー|커버/i,
     /remix|混音|\bdj\b/i, /karaoke|instrumental|伴奏|off vocal/i,
     /slowed|降速|减速/i, /sped\s*up|加速/i, /reaction|解说|教程|解析|教学/i,
-    /合集|playlist|完整版专辑|串烧|full album/i].map(r => r.test(simplify(s)));
+    /合集|playlist|完整版专辑|串烧|full album/i].map(r => r.test(s));
 }
 
 function cleanTitle(s) {
@@ -928,7 +950,7 @@ function ordered(query, items) {
     const versions = variants(x.title);
     let s = tokens.filter(t => all.includes(t)).length * 90 / Math.max(1,tokens.length);
     if ([title, fold(x.alias), artist + title, all].includes(target)) s += 42;
-    else if (title.includes(target) || title.includes(fold(x.artist)+target)) s += 20;
+    else if (title.includes(target)) s += 20;
     if (/官方|official| - topic$|公式|正版/i.test(x.artist + " " + x.title)) s += 12;
     if (x.duration > 60 && x.duration < 540) s += 6;
     if (x.duration > 1200 && !requested[7]) s -= 22;
@@ -1074,8 +1096,11 @@ async function autoLyric(item) {
   const quote = title.match(/[《「『]([^》」』]+)[》」』]/);
   const parts = title.split(/\s+[-–—|]\s+/);
   const basic = title.replace(/[(（【][^()（）【】]*[)）】]/g," ").trim();
-  const names = [item.alias, quote && quote[1], parts[1], basic, parts[0], title]
+  const names = [item.alias, quote && quote[1], parts[1], parts[0], basic, title]
     .filter((x,i,a)=>x && x.length<=110 && a.indexOf(x)===i);
+  const tags = Array.isArray(item.tags) ? item.tags : [];
+  const hint = tags.find(t => typeof t==="string" && fold(t).length>=3 && fold(basic).includes(fold(t)));
+  if (hint && !names.includes(hint)) names.splice(1,0,hint);
   const flags = variants(title);
   const offset = Math.max(-60000,Math.min(60000,Number(opts.offsetMs)||0));
   let plain = null;

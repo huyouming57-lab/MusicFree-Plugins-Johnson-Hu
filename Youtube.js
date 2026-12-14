@@ -420,7 +420,7 @@ function parseSearch(root) {
     const duration = String(time || "").split(":").reduce(function(n, s) {
       return n * 60 + Number(s);
     }, 0);
-    if (!/^[\w-]{11}$/.test(id || "") || seen.has(id) || !duration) return;
+    if (!/^[\w-]{11}$/.test(id || "") || seen.has(id) || !text(title) || !(duration>0)) return;
     seen.add(id);
     data.push({
       id: id,
@@ -647,10 +647,11 @@ function fold(s) {
 }
 
 function variants(s) {
+  s = simplify(s);
   return [/\blive\b|现场|現場|ライブ|라이브/i, /\bcover\b|翻唱|カバー|커버/i,
     /remix|混音|\bdj\b/i, /karaoke|instrumental|伴奏|off vocal/i,
     /slowed|降速|减速/i, /sped\s*up|加速/i, /reaction|解说|教程|解析|教学/i,
-    /合集|playlist|完整版专辑|串烧|full album/i].map(r => r.test(simplify(s)));
+    /合集|playlist|完整版专辑|串烧|full album/i].map(r => r.test(s));
 }
 
 function cleanTitle(s) {
@@ -668,7 +669,7 @@ function ordered(query, items) {
     const versions = variants(x.title);
     let s = tokens.filter(t => all.includes(t)).length * 90 / Math.max(1,tokens.length);
     if ([title, fold(x.alias), artist + title, all].includes(target)) s += 42;
-    else if (title.includes(target) || title.includes(fold(x.artist)+target)) s += 20;
+    else if (title.includes(target)) s += 20;
     if (/官方|official| - topic$|公式|正版/i.test(x.artist + " " + x.title)) s += 12;
     if (x.duration > 60 && x.duration < 540) s += 6;
     if (x.duration > 1200 && !requested[7]) s -= 22;
@@ -814,8 +815,11 @@ async function autoLyric(item) {
   const quote = title.match(/[《「『]([^》」』]+)[》」』]/);
   const parts = title.split(/\s+[-–—|]\s+/);
   const basic = title.replace(/[(（【][^()（）【】]*[)）】]/g," ").trim();
-  const names = [item.alias, quote && quote[1], parts[1], basic, parts[0], title]
+  const names = [item.alias, quote && quote[1], parts[1], parts[0], basic, title]
     .filter((x,i,a)=>x && x.length<=110 && a.indexOf(x)===i);
+  const tags = Array.isArray(item.tags) ? item.tags : [];
+  const hint = tags.find(t => typeof t==="string" && fold(t).length>=3 && fold(basic).includes(fold(t)));
+  if (hint && !names.includes(hint)) names.splice(1,0,hint);
   const flags = variants(title);
   const offset = Math.max(-60000,Math.min(60000,Number(opts.offsetMs)||0));
   let plain = null;

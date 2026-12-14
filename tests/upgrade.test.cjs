@@ -110,3 +110,24 @@ test("MusicFree v1.0.0 official parser seeks in both directions",{skip:!process.
     assert.equal(index,i);
   }
 });
+test("LRCLIB understands the host's automatic title artist search",async()=>{
+  const l=plugin("LRCLIB",async()=>({data:[record]}));
+  for (const q of ["Song Band","Band Song"]) assert.equal((await l.search(q)).data[0].id,"lrclib2:77");
+});
+test("Bilibili ignores foreign media, prefers a direct-capable sibling and checks response bytes",async()=>{
+  const requests=[];
+  const http={
+    head:async u=>({status:u.endsWith("full")?200:567,headers:{"content-type":"audio/mp4"}}),
+    get:async u=>{
+      if(u.endsWith("/playurl"))return response({dash:{audio:[{
+        baseUrl:"https://cdn.bilivideo.com.invalid/track",backupUrl:["https://a.bilivideo.com/partial","https://b.bilivideo.com/full"]
+      }]}});
+      requests.push(u);return media;
+    }
+  };
+  const mod={exports:{}};
+  Function("module","require",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(mod,()=>http);
+  const src=await mod.exports.getMediaSource({id,cid:1});
+  assert.equal(src.url,"https://b.bilivideo.com/full");
+  assert.deepEqual(requests,[src.url]);
+});

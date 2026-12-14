@@ -501,8 +501,15 @@ function similarity(a, b) {
   return 0;
 }
 
+// MusicFree opens its manual lyric panel with "title artist" (no separator).
+function combined(record, ctx) {
+  const title = key(record.trackName), artist = key(record.artistName);
+  const query = key(ctx.query);
+  return title && artist && (title+artist===query || artist+title===query);
+}
+
 function baseScore(record, ctx) {
-  let best = -1000;
+  let best = combined(record,ctx) ? 290 : -1000;
 
   ctx.hypotheses.forEach(function (item) {
     const title = similarity(record.trackName, item.title);
@@ -581,7 +588,7 @@ function rank(records, ctx, config) {
   });
 
   pool = pool.filter(function (item) {
-    return ctx.hypotheses.some(function (hypothesis) {
+    return combined(item.record,ctx) || ctx.hypotheses.some(function (hypothesis) {
       return similarity(
         item.record.trackName,
         hypothesis.title
@@ -723,7 +730,8 @@ async function search(query, page, type) {
         records.push(record);
       }
     });
-    if (rank(records,ctx,config).some(hit=>hit.lrc.valid && hit.score>=125)) break;
+    if (rank(records,ctx,config).some(hit=>hit.lrc.valid && hit.score>=125 &&
+        (!ctx.duration || Math.abs(seconds(hit.record.duration)-ctx.duration)<=5))) break;
   }
 
   const data = rank(records, ctx, config).map(function (item) {
@@ -826,10 +834,8 @@ async function getLyric(item) {
     throw new Error("LRCLIB：缺少歌曲名称");
   }
 
-  const ctx = context(
-    item.alias || item.title,
-    config
-  );
+  const ctx = context(item.alias || item.title,config);
+  ctx.versions = version(item.title || item.alias);
 
   ctx.duration = seconds(item.duration) || ctx.duration;
 
@@ -883,6 +889,10 @@ async function getLyric(item) {
       );
     });
 
+  if (item.album) {
+    const target = key(item.album);
+    candidates.sort((a,b)=>Number(key(b.record.albumName)===target)-Number(key(a.record.albumName)===target));
+  }
   if (new Set(candidates.map(x=>key(x.record.artistName))).size > 1) return null;
   if (!candidates.length) {
     throw new Error(
