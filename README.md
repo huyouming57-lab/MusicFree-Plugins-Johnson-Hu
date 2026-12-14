@@ -1,8 +1,29 @@
-# MusicFree-Plugins-Johnson-Hu
+# MusicFree 插件 · Johnson Hu
 
-适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · Johnson Hu
+适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 批量导入
+## 4.1.0 / 3.1.0 预览版
+
+**预览版会替换同名插件。请先备份歌单。** YouTube 取源受登录限制，B 站部分节点在官方版下载时失败。请勿将预览版作为已验证的稳定更新。
+
+复制这一整行，在「插件管理」选择「添加插件」→「从网络地址安装」。持续更新可在「订阅源管理」添加地址并同步。
+
+```text
+https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/plugins.json
+```
+
+| 单项导入 | 版本 | 主要改动 |
+| --- | --- | --- |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js) | 4.1.0 | 旧分 P、节点筛选、重试 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js) | 4.1.0 | 视频身份校验、跨页去重、访问限制处理 |
+| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/LRCLIB.js) | 3.1.0 | 歌名与歌手联合检索、同步词和普通歌词 |
+
+**恢复旧版**　移除预览订阅，备份后从[固定基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b)下载三个 JS，通过本地文件安装覆盖。仅同步订阅可能跳过较低版本。避免同时订阅两个通道。
+
+**维护**　歌词解析与简繁数据改 LRCLIB，排序与自动取词改 Youtube，然后运行 `node tools/sync.cjs` 同步独立安装文件。用 `node tools/preview.cjs ../staging` 在单独目录生成预览版。静态导入页部署时把预览版三个 JS 与 docs/index.html 放在同一目录。
+
+## 原有 main 订阅与历史说明
+
 
 复制下面一整行，在 MusicFree 的「插件管理」中选「添加插件」→「从网络地址安装」。也可以在「订阅源管理」添加同一地址，再执行「同步订阅源」以便后续更新。
 
