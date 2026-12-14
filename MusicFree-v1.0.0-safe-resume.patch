@@ -1,0 +1,148 @@
+--- a/src/core/download/transfer/source.ts
++++ b/src/core/download/transfer/source.ts
+@@ -56,6 +56,12 @@
+         if (source) {
+             return source;
+         }
++        // Only a plugin that checked every format may rule out all qualities.
++        // Old plugins and mixed direct/manifest responses keep normal fallback.
++        if (ms && (ms as MediaSource & { manifestOnly?: boolean }).manifestOnly === true &&
++            typeof ms.url === 'string' && /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(ms.url)) {
++            return null;
++        }
+     }
+     return null;
+ }
+--- a/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt
++++ b/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt
+@@ -46,7 +46,7 @@
+  * 事件经 Listener 回传 module，再转为 emitOnXxx；emit 异常与传输终态严格隔离
+  *
+  * 已实现：传输、Range 续传（含起点与完整性校验）、暂停 / 恢复、节流进度、容器嗅探、按冲突策略发布（fail 报 targetExists、overwrite 原子替换、rename 自增后缀避让）、内嵌 tag（复用 audiotags 的 TagLib 写入引擎）、取消、前台服务保活和有界容量
+- * 未实现：`.part.meta`、If-Range（续传无法确认服务端资源未变）、活动任务跨进程重连（进程重启后由 JS 把失联任务退回排队，重新 start 时按已有 `.part` 长度续传）
++ * 仅在本次任务的强 ETag 和总长度匹配时才续传。跨进程重启或没有校验信息时从头重下。
+  */
+ object DownloadEngine {
+ 
+@@ -189,6 +189,7 @@
+         @Volatile var call: Call? = null
+         @Volatile var downloaded = 0L
+         @Volatile var total = -1L
++        @Volatile var validator: String? = null
+         @Volatile var lastEmitMs = 0L
+         /** rename 发布时实际占用的最终路径 key，供收尾释放；其余策略沿用 start 预占的 nameKey */
+         @Volatile var committedNameKey: String? = null
+@@ -418,6 +419,7 @@
+             throw AlreadyActiveException()
+         }
+         attempt.attemptId = attemptId
++        if (attempt.url != url) attempt.validator = null
+         attempt.url = url
+         attempt.headers = sanitizeHeaders(headers)
+         attempt.call = null
+@@ -468,19 +470,32 @@
+         }
+     }
+ 
++    // Keep only a strong validator in memory, never persist a signed URL.
++    private fun strongTag(tag: String?): String? =
++        tag?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' &&
++            it.substring(1, it.lastIndex).none { ch -> ch == '"' || ch <= ' ' || ch == 127.toChar() } }
++
++    private fun resumeAt(length: Long, total: Long, tag: String?): Long =
++        if (length > 0 && length < total && strongTag(tag) != null) length else 0L
++
+     private fun runTask(attempt: DownloadTask) {
+         val partFile = attempt.partFile
+         try {
+             if (attempt.phase.get() !== Phase.Active) return // 入队后、启动前已被取消
+ 
+             File(attempt.destDir).mkdirs()
+-            val startOffset = if (partFile.exists()) partFile.length() else 0L
++            val localSize = if (partFile.exists()) partFile.length() else 0L
++            val tag = attempt.validator
++            val startOffset = resumeAt(localSize, attempt.total, tag)
+             attempt.downloaded = startOffset
+ 
+             val builder = Request.Builder().url(attempt.url)
+             attempt.headers.forEach { (k, v) -> builder.header(k, v) }
+             builder.header("Accept-Encoding", "identity") // 防压缩导致传输字节与 offset 不一致
+-            if (startOffset > 0) builder.header("Range", "bytes=$startOffset-")
++            builder.removeHeader("If-Range")
++            if (startOffset > 0 && tag != null) {
++                builder.header("Range", "bytes=$startOffset-").header("If-Range", tag)
++            }
+ 
+             val call = client.newCall(builder.build())
+             attempt.call = call
+@@ -491,20 +506,8 @@
+ 
+             call.execute().use { response ->
+                 if (attempt.phase.get() !== Phase.Active) return
+-                // 暂停恰好撞上传输完成时，resume 的尾部 Range 可能收到 416；仅当声明的完整长度等于本地 `.part` 长度时发布
+-                if (response.code == 416) {
+-                    val fullLen = parseUnsatisfiedRangeTotal(response.header("Content-Range"))
+-                    if (fullLen != null && startOffset > 0 && fullLen == startOffset && partFile.length() == startOffset) {
+-                        attempt.total = startOffset
+-                        if (attempt.phase.compareAndSet(Phase.Active, Phase.Finalizing)) {
+-                            emitSafely { it.onFinalizing(attempt.taskId, attempt.attemptId) }
+-                            publish(attempt, response.header("Content-Type"))
+-                        }
+-                    } else {
+-                        failTransfer(attempt, "http", "connect", 416, false, "range not satisfiable")
+-                    }
+-                    return
+-                }
++                // Never publish a partial file based only on a 416 length.
++                if (response.code == 416) attempt.validator = null
+                 if (!response.isSuccessful) {
+                     failTransfer(attempt, "http", "connect", response.code, isRetryableHttp(response.code), "HTTP ${response.code}")
+                     return
+@@ -514,21 +517,32 @@
+                     return
+                 }
+                 val contentLen = body.contentLength()
++                val currentTag = strongTag(response.header("ETag"))
++                val mime = response.header("Content-Type").orEmpty().lowercase()
++                if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") ||
++                    response.code !in listOf(200, 206)) {
++                    failTransfer(attempt, "http", "connect", response.code, false, "unexpected response")
++                    return
++                }
+                 if (response.code == 206) {
+                     // 续传：必须有合法 Content-Range 且起点等于本地长度，否则拒绝（防错位追加）
+                     val range = parseContentRange(response.header("Content-Range"))
+-                    if (range == null || range.start != startOffset) {
++                    if (range == null || range.start != startOffset ||
++                        range.total == null || range.end != range.total - 1 ||
++                        (contentLen >= 0 && contentLen != range.total - startOffset) ||
++                        (startOffset > 0 && (tag != currentTag || attempt.total != range.total))) {
++                        attempt.validator = null
+                         failTransfer(attempt, "http", "connect", 206, false, "range mismatch")
+                         return
+                     }
+-                    attempt.total = range.total ?: if (contentLen >= 0) startOffset + contentLen else -1L
++                    attempt.total = range.total
+                 } else {
+                     attempt.total = if (contentLen >= 0) contentLen else -1L
+                 }
+-                val resumed = response.code == 206
++                val resumed = response.code == 206 && startOffset > 0
+                 val disposition = when {
+                     resumed -> "resumed"
+-                    startOffset > 0 -> "restarted" // 请求了 Range 但服务端返 200 → 从头重下
++                    localSize > 0 -> "restarted" // 请求了 Range 但服务端返 200 → 从头重下
+                     else -> "fresh"
+                 }
+                 emitSafely { it.onBegin(attempt.taskId, attempt.attemptId, disposition, attempt.total) }
+@@ -537,8 +551,10 @@
+                     if (resumed) {
+                         raf.seek(startOffset)
+                     } else {
++                        attempt.validator = null
+                         raf.setLength(0)
+                         attempt.downloaded = 0
++                        attempt.validator = currentTag
+                     }
+                     val input = body.byteStream()
+                     val buf = ByteArray(BUFFER_SIZE)
