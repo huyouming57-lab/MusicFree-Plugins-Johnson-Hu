@@ -23,11 +23,19 @@ let visitorUntil = 0;
 let keys;
 let keysUntil = 0;
 
-async function get(path, params, extra) {
+// Stay inside MusicFree's 10 s getMediaSource deadline, including retries.
+function remaining(end, cap) {
+  if (!end) return cap;
+  const ms = end - Date.now();
+  if (ms < 120) throw new Error("Bilibili：获取音源超时");
+  return Math.min(ms, cap);
+}
+
+async function get(path, params, extra, end) {
   const response = await axios.get(API + path, {
     params: params,
     headers: Object.assign({}, headers, extra || {}),
-    timeout: 5500,
+    timeout: remaining(end, 5500),
   });
 
   let value = response.data;
@@ -98,9 +106,9 @@ const MIXIN = [
   22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52,
 ];
 
-async function sign(params) {
+async function sign(params, end) {
   if (!keys || Date.now() >= keysUntil) {
-    const nav = await get("/x/web-interface/nav");
+    const nav = await get("/x/web-interface/nav",undefined,undefined,end);
     const images = nav.data && nav.data.wbi_img;
 
     if (!images || !images.img_url || !images.sub_url) {
@@ -322,9 +330,9 @@ function videoParams(item) {
   );
 }
 
-async function pages(item) {
+async function pages(item, end) {
   const result = data(
-    await get("/x/player/pagelist", videoParams(item)),
+    await get("/x/player/pagelist", videoParams(item), undefined, end),
     "视频分P"
   );
 
@@ -367,47 +375,68 @@ async function importMusicItem(value) {
 }
 
 async function getMediaSource(item, quality) {
+  const end = Date.now()+9000;
   const params = videoParams(item);
-  const cid = item.cid || (await pages(item))[0].cid;
+  const cid = item.cid || (await pages(item,end))[0].cid;
   if (!cid) throw new Error("Bilibili：没有分 P 编号");
   const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
   let result;
   try {
-    result = data(await get("/x/player/playurl",args),"播放");
+    result = data(await get("/x/player/playurl",args,undefined,end),"播放");
   } catch (e) {
     if (!/\(-403\)|\(-400\)|\(-404\)|404|接口响应异常/.test(e.message)) throw e;
-    result = data(await get("/x/player/wbi/playurl",await sign(args)),"播放");
+    result = data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
   }
   const target = {low:64000, standard:128000, high:192000, super:320000}[quality] || 128000;
   const audio = (result.dash && result.dash.audio || []).filter(a=>a && audioUrls(a).length)
     .sort((a,b)=> Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
   const playbackHeaders = {"User-Agent":headers["user-agent"],
     Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
-  let attempts = 0;
+  // Probe at most two CDNs of the same representation concurrently.
+  // A HEAD success is a preference only: many working CDNs reject HEAD.
+  async function probe(url) {
+    const token = axios.CancelToken && axios.CancelToken.source();
+    try {
+      const check = await axios.get(url, {
+        headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
+        timeout:remaining(end,2200),responseType:"arraybuffer",maxContentLength:65536,
+        cancelToken:token && token.token,
+        onDownloadProgress:e=>{if(e.loaded>65536 && token) token.cancel("probe-limit");}
+      });
+      const mime = String(check.headers && check.headers["content-type"] || "");
+      const cr = check.headers && check.headers["content-range"];
+      if (![200,206].includes(check.status) || !check.data || !check.data.byteLength ||
+          !/^(audio\/|video\/|application\/(octet-stream|mp4))/i.test(mime) ||
+          (check.status===206 && cr && !/^bytes 0-/i.test(cr))) return null;
+      return url;
+    } catch (_) { return null; }
+  }
   for (const track of audio) {
-    for (const url of audioUrls(track)) {
-      if (!/^https?:\/\/[^/]+\//i.test(url) || /\.(m3u8|mpd)(?:\?|$)/i.test(url)) continue;
-      if (++attempts > 4) break;
-      try {
-        // Some CDNs reject HEAD on otherwise valid audio. Probe a small byte range.
-        const token = axios.CancelToken && axios.CancelToken.source();
-        const check = await axios.get(url, {
-          headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511"}),
-          timeout:3200, responseType:"arraybuffer", maxContentLength:65536,
-          cancelToken:token && token.token,
-          onDownloadProgress:e=>{if(e.loaded>65536 && token) token.cancel("probe-limit");}
-        });
-        const mime = String(check.headers && check.headers["content-type"] || "");
-        if ((check.status===206 || check.status===200) && check.data && check.data.byteLength>0 &&
-            /^(audio\/|video\/|application\/(octet-stream|mp4))/i.test(mime)) {
-          return {url,headers:playbackHeaders,maxAge:0};
-        }
-      } catch (_) { /* try backup CDN */ }
+    const urls = audioUrls(track).filter(u=>/^https:\/\/[^/]+\//i.test(u) &&
+      !/\.(m3u8|mpd)(?:\?|$)/i.test(u));
+    for (let i=0;i<urls.length && Date.now()<end-120;i+=2) {
+      const ok = (await Promise.all(urls.slice(i,i+2).map(probe))).filter(Boolean);
+      if (!ok.length) continue;
+      let url = ok[0];
+      if (ok.length>1 && end-Date.now()>900 && axios.head) {
+        const direct = await Promise.all(ok.map(async u=>{
+          try {
+            const h = await axios.head(u,{headers:playbackHeaders,timeout:700});
+            return h.status===200 && /^(audio|video|application)\//i.test(h.headers["content-type"]||"") ? 2 : 0;
+          } catch (e) {
+            // HTTP 567 on HEAD was observed alongside working open-ended GETs.
+            return e.response && e.response.status === 567 ? 1 : 0;
+          }
+        }));
+        url = ok[direct.indexOf(Math.max(...direct))];
+      }
+      // Initial Media3 GET may omit Range. Request the entire stream, never
+      // forward the 512-byte probe window. Media3 supplies its own seek range.
+      return {url,headers:Object.assign({},playbackHeaders,{Range:"bytes=0-"}),maxAge:0};
     }
   }
   throw new Error("Bilibili：没有可用音频直链，请检查地区、权限或网络");
 }
-
 
 async function getAlbumInfo(item) {
   const list = await pages(item);
@@ -883,7 +912,7 @@ module.exports = {
   getLyric: autoLyric,
   platform: "bilibili",
   author: "Johnson Hu",
-  version: "3.1.0",
+  version: "3.1.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

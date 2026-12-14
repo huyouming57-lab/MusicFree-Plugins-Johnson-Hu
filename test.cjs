@@ -41,13 +41,19 @@ async function test(){
   for(const [quality,rate] of [["standard",128000],["low",64000]]){
     const src=await y.getMediaSource({id:video},quality);
     assert(src.url.endsWith(String(rate)));
-    assert(!src.headers.Range);
+    assert.equal(src.headers.Range,"bytes=0-");
   }
   http.post=async()=>({data:{playabilityStatus:{status:"LOGIN_REQUIRED"}}});
   await assert.rejects(y.getMediaSource({id:"unavailable"}));
+  http.post=async(url,body)=>({data:{playabilityStatus:{status:"OK"},videoDetails:{videoId:body.videoId},streamingData:{hlsManifestUrl:"https://cdn.googlevideo.com/live/index.m3u8"}}});
+  const get=http.get;
+  http.get=async(url,c)=>{ assert(!c.headers.Range); return {status:200,headers:{},data:"#EXTM3U"}; };
+  const playlist=await y.getMediaSource({id:"abcdefghijk"});
+  assert(!playlist.headers.Range);
+  http.get=get;
   const source=await b.getMediaSource(Object.freeze({id:"BV1234567890"}));
   assert.equal(source.url,"https://backup.example/file.m4s");
-  assert(!source.headers.Range);
+  assert.equal(source.headers.Range,"bytes=0-");
   assert.equal((await b.importMusicItem("https://www.bilibili.com/video/BV1234567890?p=2")).cid,51);
   const rec=(await l.search("Band - Song | 3:15",1,"lyric")).data[0];
   assert.equal(rec.id,"lrclib2:7");

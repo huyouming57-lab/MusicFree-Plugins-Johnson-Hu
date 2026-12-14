@@ -102,7 +102,7 @@ async function memo(key, work, ttl) {
       return row.value;
     } catch (e) {
       row.error = e;
-      row.until = Date.now() + 10000;
+      row.until = Date.now() + (ttl ? 2000 : 0);
       throw e;
     } finally {
       delete row.task;
@@ -120,6 +120,7 @@ async function player(id) {
       ROOT + "/youtubei/v1/player?prettyPrint=false",
       { videoId: id, context: { client: CLIENT } },
       {
+        timeout: 4200,
         headers: Object.assign({}, HEADERS, {
           "content-type": "application/json",
           "x-youtube-client-name": "101",
@@ -132,7 +133,7 @@ async function player(id) {
     }
     // Public watch page fallback when the API schema or client version changes.
     if (!r || !r.playabilityStatus || (r.playabilityStatus.status==="OK" && !r.streamingData)) {
-      const html = await request(ROOT+"/watch?v="+encodeURIComponent(id));
+      const html = await request(ROOT+"/watch?v="+encodeURIComponent(id),null,{timeout:2800});
       r = json(String(html),"ytInitialPlayerResponse");
     }
     if (!r || typeof r !== "object") throw fail("播放器返回格式异常");
@@ -152,6 +153,7 @@ async function getMediaSource(item, quality) {
   if (!id) throw fail("歌曲 ID 无效");
 
   return memo("source:" + id + ":" + quality, async function() {
+    const end = Date.now()+9000;
     const r = await player(id), stream = r.streamingData || {}, list = [];
     const target = quality === "low" ? 64000 :
       quality === "high" || quality === "super" ? 256000 : 128000;
@@ -223,12 +225,11 @@ async function getMediaSource(item, quality) {
     for (const f of choices) {
       const cancel = http.CancelToken && http.CancelToken.source();
       try {
-        const u = new URL(f.url);
-
-
+        const left = end - Date.now();
+        if (left < 150) break;
         const check = await http.get(f.url, {
           headers: f.hls ? HEADERS : Object.assign({}, HEADERS, {Range:"bytes=0-511"}),
-          timeout: 3500,
+          timeout: Math.min(2100,left),
           responseType: f.hls ? "text" : "arraybuffer",
           cancelToken: cancel && cancel.token,
           maxContentLength: 65536,
@@ -247,15 +248,18 @@ async function getMediaSource(item, quality) {
               : !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/.test(mime))) {
           throw fail("音源返回非媒体内容");
         }
-        return { url: f.url, headers: HEADERS, maxAge: 0 };
+        // An open-ended initial range is for progressive audio only.
+        // Never attach Range to a manifest or its child requests.
+        const playback = f.hls ? HEADERS : Object.assign({},HEADERS,{Range:"bytes=0-"});
+        return { url: f.url, headers: playback, maxAge: 0 };
       } catch (e) {
         last = e.response
           ? fail("音源 HTTP " + e.response.status + "，可能需要播放验证")
           : fail("音源检测失败或超时");
       }
     }
-    throw last;
-  }, 30000);
+    throw last || fail("音源解析超时");
+  }, 0);
 }
 
 async function importMusicItem(value) {
@@ -619,7 +623,7 @@ module.exports = {
   getLyric: autoLyric,
   platform: "Youtube",
   author: "Johnson Hu",
-  version: "3.1.0",
+  version: "3.1.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

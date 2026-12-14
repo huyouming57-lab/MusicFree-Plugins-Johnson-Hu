@@ -1,0 +1,40 @@
+--- a/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt
++++ b/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt
+@@ -971,9 +971,15 @@
+         }
+     }
+ 
+-    /** 剥离调用方传入的引擎自有 header（大小写不敏感），即 Range 与 Accept-Encoding，其余透传 */
+-    private fun sanitizeHeaders(headers: Map<String, String>): Map<String, String> =
+-        headers.filterKeys { it.lowercase() !in ENGINE_OWNED_HEADERS }
++    // Johnson Hu · 2026-12-14. Allow only an opt-in full initial request.
++    // On resume builder.header replaces this value with the actual file offset.
++    private fun sanitizeHeaders(headers: Map<String, String>): Map<String, String> {
++        val safe = headers.filterKeys { it.lowercase() !in ENGINE_OWNED_HEADERS }
++        val full = headers.any { (key, value) ->
++            key.equals("Range", ignoreCase = true) && value == "bytes=0-"
++        }
++        return if (full) safe + ("Range" to "bytes=0-") else safe
++    }
+ 
+     private fun isRetryableHttp(httpStatus: Int): Boolean =
+         httpStatus == 408 || httpStatus == 429 || httpStatus in 500..599
+--- a/android/app/src/main/java/fun/upup/musicfree/audio/AudioEngine.kt
++++ b/android/app/src/main/java/fun/upup/musicfree/audio/AudioEngine.kt
+@@ -385,7 +385,15 @@
+                 .readTimeout(30, TimeUnit.SECONDS)
+                 // 请求缺 User-Agent（无或空）时补默认 UA；插件自带 UA 优先
+                 .addInterceptor { chain ->
+-                    val req = chain.request()
++                    // Johnson Hu · 2026-12-14. Media3 appends its seek range
++                    // after plugin headers. Send only the player's actual range.
++                    val original = chain.request()
++                    val ranges = original.headers("Range")
++                    val req = if (ranges.size == 2 && ranges.first() == "bytes=0-") {
++                        original.newBuilder().header("Range", ranges.last()).build()
++                    } else {
++                        original
++                    }
+                     if (req.header("User-Agent").isNullOrEmpty()) {
+                         chain.proceed(
+                             req.newBuilder()

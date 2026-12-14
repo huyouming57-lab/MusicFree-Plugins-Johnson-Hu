@@ -12,8 +12,8 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 | 单独安装（复制链接） | 版本 | 用法 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.0 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.0 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.1 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.1 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 2.1.0 | 搜索并关联同步歌词，例 `Adele - Hello \| 4:55` |
 
 GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「从本地文件安装」。安装前请备份。保留原平台名和歌曲 ID，不会重写已有歌单。其他平台的歌曲仍需对应插件。
@@ -25,3 +25,24 @@ GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「�
 - 若视频有片头或版本不同，请在播放页手动关联歌词，按实际时长选版本。单曲用应用内歌词偏移校时。各插件的 `offsetMs` 单位为毫秒，正数延后，负数提前，修改后已缓存的歌词可能需重新获取。没有时间轴的文本无法逐行同步。
 - 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
 - 上游接口会变动，可通过订阅源更新。离线回归测试可运行 `node test.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
+
+## 3.1.1 播放与下载修正
+
+通过「同步订阅源」更新两个音源插件，确认版本为 3.1.1 后重新打开应用，选一首未下载的歌曲测试。不需要删除歌单、已下载文件或原有歌词关联。
+
+- 两个音源插件将直接音频的首次请求设为 `Range: bytes=0-`，不把 512 字节的预检范围交给播放器。HLS 清单不附加这个请求头。缩短取源等待时间，B 站并行检查同一音轨的主备节点。
+- 在测试网络上，同一条 B 站音源不带 Range 时返回 HTTP 567，带上后返回 206，完整读取及解码成功。YouTube 在测试网络返回 HTTP 403，仅通过模拟回归。以上结果不代替 Android 真机验证。
+- **官方 Android v1.0.0 的下载器会移除插件传入的 Range**。需要此请求头的音源可能仍会下载失败。部分设备拖动时还可能发出重复的范围请求。订阅只能更新插件，不能更改应用原生代码。
+
+### 可选 Android 源码补丁
+
+[下载补丁](MusicFree-v1.0.0-download.patch) · [MusicFree v1.0.0 源码](https://github.com/maotoumao/MusicFree/tree/v1.0.0) · [上游 AGPL-3.0 许可](https://github.com/maotoumao/MusicFree/blob/v1.0.0/LICENSE)
+
+补丁按上游 AGPL-3.0 许可提供。仅适用于 v1.0.0。将补丁保存在源码目录外，在干净的该版本源码根目录执行以下命令，按实际路径替换文件名。
+
+```sh
+git apply --check ../MusicFree-v1.0.0-download.patch
+git apply ../MusicFree-v1.0.0-download.patch
+```
+
+随后按上游 Android 构建流程重新编译。补丁只放行完整的 `bytes=0-` 初次下载请求，续传仍由引擎指定真实偏移。播放器若同时收到初始范围与 Media3 的拖动范围，仅保留后者。其他请求不变。补丁不能导入插件管理器，不能解除平台访问限制。自签名 APK 通常不能覆盖官方签名版本，操作前请另行备份，不要为测试直接卸载原应用。
