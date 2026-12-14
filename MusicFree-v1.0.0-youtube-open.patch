@@ -1,0 +1,22 @@
+--- a/src/widgets/overlays/MusicItemOptionsPanel.tsx
++++ b/src/widgets/overlays/MusicItemOptionsPanel.tsx
+@@ -1,2 +1,2 @@
+-import { ScrollView, StyleSheet, View } from 'react-native';
++import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+
+@@ -372,2 +372,15 @@
+             <ScrollView style={styles.body}>
++                {/* Johnson Hu · 2026-12-14. The system owns YouTube sign-in. */}
++                {item.platform === 'Youtube' && /^[A-Za-z0-9_-]{11}$/.test(item.id) ? (
++                    <PanelRow
++                        icon="external-link"
++                        label="在 YouTube 打开原视频"
++                        onPress={() => {
++                            close();
++                            Linking.openURL(
++                                'https://www.youtube.com/watch?v=' + item.id,
++                            ).catch(failed);
++                        }}
++                    />
++                ) : null}
+                 {/* 信息行：标签自带值，点按复制该值，不离开面板 */}

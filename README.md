@@ -1,8 +1,33 @@
-# MusicFree-Plugins-Johnson-Hu
+# MusicFree 插件 · Johnson Hu
 
-适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · Johnson Hu
+适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 批量导入
+## 4.1.1 / 3.1.0 预览版
+
+**预览版会替换同名插件。请先备份歌单。** B 站兼容下载已完成网络测试，YouTube 仍受登录限制。Android 真机尚未验收。
+
+**B 站**　进入「设置」→「下载」→「下载音质」选「低音质」。播放音质保持「标准」。这是全局下载设置，会影响其他平台。插件无法直接区分播放和下载，默认将低音质档用于兼容 MP4，选该档播放也会下载视频数据。兼容文件保留视频轨，可能显示为 m4a，体积较大。想保留低音质纯音频可将插件变量 mp4Quality 设为 off，或指定 standard、high、super 中的另一档用于 MP4。若平台不提供单文件或拒绝访问，兼容档仍可能失败。
+
+**YouTube**　登录仅由官方应用或浏览器处理。原版 MusicFree 可在歌曲更多菜单点 ID 复制，然后在 YouTube 打开原视频。有源码构建条件的用户可应用[可选跳转补丁](MusicFree-v1.0.0-youtube-open.patch)，为具有标准 ID 的 Youtube 歌曲增加外部播放菜单。补丁需重新构建，不随插件安装。该入口不授予 MusicFree 音频下载权限。
+
+复制这一整行，在「插件管理」选择「添加插件」→「从网络地址安装」。持续更新可在「订阅源管理」添加地址并同步。
+
+```text
+https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/plugins.json
+```
+
+| 单项导入 | 版本 | 主要改动 |
+| --- | --- | --- |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js) | 4.1.1 | 旧分 P、节点筛选、重试 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js) | 4.1.1 | 视频身份校验、跨页去重、访问限制处理 |
+| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/LRCLIB.js) | 3.1.0 | 歌名与歌手联合检索、同步词和普通歌词 |
+
+**恢复旧版**　移除预览订阅，备份后从[固定基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b)下载三个 JS，通过本地文件安装覆盖。仅同步订阅可能跳过较低版本。避免同时订阅两个通道。
+
+**维护**　歌词解析与简繁数据改 LRCLIB，排序与自动取词改 Youtube，然后运行 `node tools/sync.cjs` 同步独立安装文件。用 `node tools/preview.cjs ../staging` 在单独目录生成预览版。静态导入页部署时把预览版三个 JS 与 docs/index.html 放在同一目录。
+
+## 原有 main 订阅与历史说明
+
 
 复制下面一整行，在 MusicFree 的「插件管理」中选「添加插件」→「从网络地址安装」。也可以在「订阅源管理」添加同一地址，再执行「同步订阅源」以便后续更新。
 

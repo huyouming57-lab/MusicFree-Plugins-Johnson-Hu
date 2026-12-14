@@ -27,6 +27,10 @@ jobs:
           node test.cjs
           MUSICFREE_PARSER="$RUNNER_TEMP/parser.ts" node --test youtube-player.test.cjs youtube-retry.test.cjs tests/*.test.cjs
   live:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [YouTube, Bilibili]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -42,7 +46,8 @@ jobs:
             sudo apt-get -qq install -y --no-install-recommends ffmpeg
           fi
       - name: YouTube public playback
+        if: matrix.source == 'YouTube'
         run: node youtube-online.cjs
       - name: Bilibili audio, download and LRCLIB
-        if: always()
+        if: matrix.source == 'Bilibili'
         run: node tests/live.cjs
