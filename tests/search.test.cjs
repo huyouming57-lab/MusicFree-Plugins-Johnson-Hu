@@ -66,3 +66,16 @@ for(const name of ["bilibili","Youtube"])test(name+" ranking on 100 offline quer
         {id:"ok000000000",artist:"孫燕姿",title:"遇見"}];
   assert.equal((await mod.exports.search("孙燕姿 遇见",1,"music")).data[0].id,"ok000000000");
 });
+test("Bilibili pagination drops repeated videos but retains separate parts",async()=>{
+  const mod={exports:{}};
+  const get=async(u,c)=>{
+    if(u.includes("/spi"))return {data:{code:0,data:{b_3:"one",b_4:"two"}}};
+    const parts=c.params.page===1?[21,22]:[22,23];
+    return {data:{code:0,data:{numPages:2,result:parts.map(cid=>({cid,bvid:"BV1234567890",title:"Song",author:"Artist",duration:192}))}}};
+  };
+  Function("module","require",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(mod,n=>n==="axios"?{get}:{decode:x=>x});
+  const list=async p=>(await mod.exports.search("song",p,"music")).data.map(x=>x.id);
+  assert.deepEqual(await list(1),[21,22]);
+  assert.deepEqual(await list(2),[23]);
+  assert.deepEqual(await list(2),[23]);
+});

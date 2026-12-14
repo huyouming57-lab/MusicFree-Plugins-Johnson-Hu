@@ -66,3 +66,73 @@ test("audio-only option preserves low bitrate streaming",async()=>{
   assert.equal((await f.run("low")).url,audio);
   assert.deepEqual(f.calls,[16]);
 });
+
+function indexMovie(opts={}) {
+  const num=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;};
+  const btrt=box("btrt",num(0),num(300000),num(opts.rate??185042));
+  const entry=box("mp4a",Buffer.alloc(28),btrt);
+  const mdhd=box("mdhd",Buffer.alloc(12),num(1000),num(opts.duration||630000),num(0));
+  const file=Buffer.concat([box("ftyp",Buffer.from("isom")),box("moov",track("vide"),box("trak",
+    box("mdia",mdhd,box("hdlr",Buffer.alloc(8),Buffer.from("soun")),
+      box("minf",box("stbl",box("stsd",num(0),num(1),entry)))))),box("mdat",Buffer.alloc(1000))]);
+  const calls=[], variables={mp4Quality:"high",...opts.settings};
+  const http={
+    async head(url,c) {
+      assert(!c.headers.Range);
+      calls.push(url===audio?"audio":"movie");
+      return {status:url===audio && !opts.direct?567:200,headers:{
+        "content-type":url===audio?"audio/mp4":"video/mp4","content-length":file.length}};
+    },
+    async get(url,c){
+      if(url.endsWith("/playurl")){
+        assert.equal(c.params.cid,22);
+        if(c.params.fnval===16) return wrap({dash:{audio:[{baseUrl:audio,bandwidth:185000}]}});
+        calls.push(c.params.qn);
+        return wrap({cid:opts.cid||22,quality:opts.qn||64,format:opts.format||"mp4720",timelength:630000,
+          durl:[{url:mp4,size:file.length,length:630000}]});
+      }
+      const [,start,end]=c.headers.Range.match(/bytes=(\d+)-(\d+)/).map(Number);
+      assert(end-start<8192);
+      const data=file.subarray(start,end+1);
+      return {status:206,headers:{"content-type":url===audio?"audio/mp4":"video/mp4",
+        "content-range":'bytes '+start+'-'+(start+data.length-1)+'/'+file.length},data};
+    }
+  };
+  const mod={exports:{}};
+  Function("require","module","env",source)(()=>http,mod,{getUserVariables:()=>variables});
+  return {calls,run:q=>mod.exports.getMediaSource({id,cid:22},q)};
+}
+test("optional high and super read the AAC average rate, not total size or video qn",async()=>{
+  for(const [quality,qn] of [["high",64],["super",80],["standard",64]]){
+    const movie=indexMovie({settings:{mp4Quality:quality}});
+    const file=await movie.run(quality);
+    assert.deepEqual(movie.calls,["audio",qn,"movie"]);
+    assert.equal(file.url,mp4);
+    assert.equal(file.quality,"high");
+    assert.equal(file.audioInfo.bitrate,185042);
+    assert.equal(file.audioInfo.returnedQn,64);
+    assert(!file.headers.Range);
+  }
+});
+test("prefer verified direct audio over extra video, keep low available",async()=>{
+  const f=indexMovie({direct:true});
+  assert.equal((await f.run("high")).url,audio);
+  assert.deepEqual(f.calls,["audio"]);
+  assert.equal((await f.run("low")).url,mp4);
+});
+test("downshift and unknown bitrate do not claim a high quality recording",async()=>{
+  for(const rate of [64000,0]){
+    const f=indexMovie({rate,format:"mp4",qn:16});
+    const s=await f.run("high");
+    assert.equal(s.quality,"low");
+    assert.equal(s.audioInfo.bitrate,rate||null);
+  }
+});
+test("respect cap before fetching video, reject mismatched part, duration and unknown packaging",async()=>{
+  const f=indexMovie({settings:{maxMp4MB:"0.001"}});
+  await assert.rejects(f.run("high"),/maxMp4MB/);
+  assert(!f.calls.includes("movie"));
+  for (const opts of [{duration:320000},{cid:23},{format:"flv"}]) {
+    await assert.rejects(indexMovie(opts).run("high"));
+  }
+});

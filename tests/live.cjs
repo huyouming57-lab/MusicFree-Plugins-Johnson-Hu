@@ -1,27 +1,18 @@
 // Fixed public sample. Keep the media in memory and never print signed URLs.
 const axios=require("axios");
-const {spawnSync}=require("node:child_process");
+const {probeBytes,fullFile}=require("./full-file.cjs");
+const fs=require("node:fs");
+const path=require("node:path");
 const assert=require("node:assert/strict");
 const b=require("../bilibili"), l=require("../LRCLIB");
 const id="BV1Jy1UziEvn";
 async function check(name,run) {
-  try { const result=await run(); console.log(name,"PASS"); return result; }
+  const start=Date.now();
+  try { const result=await run(); console.log(name,"PASS",Date.now()-start+"ms"); return result; }
   catch(e) {
     console.log(name,"FAILED",e.response?.status || e.code || (e.message.match(/HTTP \d+/)||[])[0] || "unavailable");
     process.exitCode=1;
   }
-}
-function decode(data) {
-  const cmd=(name,args)=>spawnSync(name,["-v","error","-protocol_whitelist","pipe",...args],
-    {input:data,timeout:30000,maxBuffer:1024*1024});
-  const probe=cmd("ffprobe",["-select_streams","a:0","-show_entries","stream=codec_name,duration","-of","json","pipe:0"]);
-  const track=JSON.parse(probe.stdout).streams[0];
-  assert(track.codec_name && Math.abs(Number(track.duration)-635)<3);
-  const audio=cmd("ffmpeg",["-xerror","-i","pipe:0","-map","0:a:0","-progress","pipe:1","-nostats","-f","null","-"]);
-  assert.equal(audio.status,0);
-  const seconds=Number([...String(audio.stdout).matchAll(/out_time_us=(\d+)/g)].at(-1)?.[1])/1e6;
-  assert(Math.abs(seconds-635)<3);
-  console.log(track.codec_name,seconds.toFixed(2)+"s",data.length+" bytes");
 }
 async function run(){
   await check("LRCLIB search and synced text",async()=>{
@@ -43,26 +34,24 @@ async function run(){
     if(range)assert.equal(r.status,206);
     return r.data;
   }
-  const file=await check("compatible MP4 source",()=>b.getMediaSource({id},"low"));
-  if(file) {
-    const bytes=await check("official downloader initial request (no Range)",async()=>{
+  const config={mp4Quality:"high"};
+  const mod={exports:{}};
+  Function("module","require","env",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(
+    mod,require,{getUserVariables:()=>config});
+  for(const quality of ["low","high"]) {
+    const plugin=quality==="low"?b:mod.exports;
+    const file=await check(quality+" compatible source",()=>plugin.getMediaSource({id},quality));
+    if(file)await check(quality+" stock GET + tail + decode",async()=>{
       assert(!file.headers.Range);
-      const full=await get(file);
-      assert.equal(full.length,file.size);
-      assert.equal(full.toString("ascii",4,8),"ftyp");
-      decode(full);
-      return full;
-    });
-    if(bytes) await check("resume and compare suffix",async()=>{
-      const offset=bytes.length-1048576;
-      const tail=await get(file,"bytes="+offset+"-");
-      assert(tail.equals(bytes.subarray(offset)));
+      const info=await fullFile(axios,file,635);
+      console.log(quality,file.quality,file.audioInfo.requestedQn,file.audioInfo.returnedQn,
+        info.codec,info.channels,info.bps,info.seconds,info.bytes,info.ms+"ms");
     });
   }
   const s=await check("bilibili standard audio",()=>b.getMediaSource({id},"standard"));
   if(!s)return;
   const bytes=await check("full audio with Range",async()=>{
-    const data=await get(s,"bytes=0-"); decode(data); return data;
+    const data=await get(s,"bytes=0-"); console.log(probeBytes(data,635)); return data;
   });
   if(bytes) await check("seek bytes",async()=>{
     const tail=await get(s,"bytes=524288-528383");
