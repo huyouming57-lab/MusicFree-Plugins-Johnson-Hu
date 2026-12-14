@@ -1,0 +1,23 @@
+{
+  "name": "MusicFree · Johnson Hu",
+  "plugins": [
+    {
+      "name": "bilibili",
+      "version": "3.1.0",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js"
+    },
+    {
+      "name": "Youtube",
+      "version": "3.1.0",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js"
+    },
+    {
+      "name": "LRCLIB",
+      "version": "2.1.0",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js"
+    }
+  ]
+}
