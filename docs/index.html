@@ -51,8 +51,8 @@ footer{padding:26px 0 38px;color:#68667b}#notice{position:fixed;bottom:22px;left
 <h2>安装与验证</h2>
 <section id="install">
 <details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」中选择「添加插件」，再选「从网络地址安装」。也可在「订阅源管理」中添加地址并同步。</li><li>恢复旧版时，移除预览订阅，备份后从原地址逐个重新安装。仅同步订阅可能跳过较低版本。</li></ol>
-<button id="stable">复制原版订阅地址</button></details>
+<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」中选择「添加插件」，再选「从网络地址安装」。也可在「订阅源管理」中添加地址并同步。</li><li>恢复旧版时，移除预览订阅，备份后从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b">历史版本</a>逐个重新安装。仅同步订阅可能跳过较低版本。</li></ol>
+<button id="stable">复制主分支订阅地址</button></details>
 <details><summary>哪些功能已经验证？</summary><p>2026-12-14 · 自动化测试通过。B 站兼容档通过无 Range 首请求、完整音轨解码和续传比对。标准纯音频仍可能返回 567。YouTube 播放器要求登录，未取得音轨。LRCLIB 已返回同步歌词。尚未完成 Android 真机和个人歌单验证。</p>
 <p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49293614118">查看测试记录</a></p></details>
 <details><summary>更新内容与隐私</summary><p>本次改进了旧歌曲标识识别、简繁体排序、分 P 校验与歌词时间精度。音源插件会向 LRCLIB 查询候选曲名，可将 autoLyric 设为 false 关闭。仅播放和下载你有权使用的内容。</p></details>
