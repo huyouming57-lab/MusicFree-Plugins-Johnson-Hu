@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MusicFree 插件站 · Johnson Hu</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#171724;background:#f6f7fb;font:1rem/1.6 system-ui,sans-serif}
+main{width:min(960px,92%);margin:auto}header,footer,.row,.actions,.meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:80px}header b{font-size:1.3rem;letter-spacing:-.04em}header b i{font-style:normal;color:#5a40db;margin-right:8px}
+a{color:#4933bb;text-underline-offset:4px}header a,footer{font-size:.9rem}
+.hero{background:#251d56;border-radius:26px;position:relative;overflow:hidden;padding:44px;color:white;isolation:isolate}
+.record{position:absolute;width:420px;aspect-ratio:1;right:-50px;top:-40px;border-radius:50%;z-index:-1;background:repeating-radial-gradient(circle,#16112e 0 2px,#2d2650 3px 4px);border:8px solid #131029;box-shadow:-14px 12px 0 #120d3060}
+.record:after,.record:before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(transparent 8%,#ad9ff34d 16%,transparent 23% 60%,#ad9ff34d 66%,transparent 74%)}
+.record:after{inset:31%;background:radial-gradient(circle,#221852 0 6%,transparent 6.5%),linear-gradient(38deg,#a79aff 35%,#baff6b 35% 64%,#a79aff 64%);border:5px solid #17152a}
+.kicker{font:600 .85rem ui-monospace,monospace;letter-spacing:.07em;color:#d4cbff}
+h1{font-size:clamp(2rem,4vw,2.85rem);line-height:1.25;margin:18px 0 12px;letter-spacing:-.045em}
+p{margin:0 0 20px}.hero p{color:#eeeaff;max-width:50%}button,.action{font:inherit;font-weight:600;cursor:pointer;background:white;color:#3926aa;border:1px solid #dcdcea;border-radius:12px;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:hover,.action:hover{background:#f0edff}.hero button{background:#bdff79;color:#171724;border:0;padding:13px 22px}.hero button:hover{background:#daffae}
+.hero a{color:white;margin-left:20px;font-size:.95rem}h2{font-size:1.3rem;margin:28px 0 12px}section{background:white;border:1px solid #e6e5f1;border-radius:20px;padding:0 24px}
+.row{padding:21px 0}.row+.row,details+details{border-top:1px solid #edecf4}
+.meta{justify-content:flex-start;gap:16px}.logo{width:50px;height:50px;border-radius:15px;display:grid;place-items:center;flex:none}
+svg{width:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h3{margin:0;font-size:1.15rem}small{font-size:.86rem;color:#65657a;font-weight:500;margin-left:8px}
+.note{font-size:.95rem;color:#565668}.actions{flex-shrink:0;gap:8px}.actions>*{font-size:.9rem}
+details{padding:15px 0}summary{cursor:pointer;font-weight:600}details p,ol{margin:12px 0;color:#49495c}ol{padding-left:22px}
+footer{padding:26px 0 38px;color:#68667b}#notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#181429;color:white;border-radius:14px;padding:12px 20px;box-shadow:0 4px 14px #0002}#notice:empty{display:none}
+@media(max-width:740px){.hero{padding:28px 22px}.record{width:240px;right:-108px;top:-56px}.hero p{max-width:75%}.row{display:block}.actions{margin-top:14px}.actions>*{flex:1}section{padding:0 16px}.meta{gap:12px}.hero a{margin-left:10px}.hero button{padding:12px 15px}header{height:66px}.kicker{font-size:.75rem}.note{font-size:.9rem}h1{font-size:1.85rem}footer{flex-wrap:wrap}}
+@media(max-width:420px){.record{right:-150px}.hero p{max-width:94%}.hero a{font-size:.88rem}}
+#playback{padding-block:20px}#playback h3{margin-bottom:6px}#playback p{color:#49495c}
+.yt{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}.yt input{border:1px solid #ccc9dd;min-width:0;width:100%;flex:1 1 270px;background:#fafaff;padding:12px;border-radius:12px;font:inherit}
+#openVideo{background:#4933bb;color:white}#openVideo[aria-disabled=true]{background:#e2e1ed;color:#545365;cursor:default}
+</style>
+<main>
+<header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
+<div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
+<h1>音乐插件预览版</h1>
+<p>两个音源，一套同步歌词。安装前请备份歌单，预览版会替换同名插件。</p>
+<button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
+<h2>单独安装</h2>
+<section id="list"></section>
+<h2>兼容下载与官方播放</h2>
+<section id="playback">
+<h3>B 站下载设置</h3>
+<p>在 MusicFree 的「设置」→「下载」中把下载音质设为「低音质」，播放音质保持「标准」。低音质会传输带声音的整段 MP4，文件较大。将插件变量 mp4Quality 设为 off 可恢复纯音频。</p>
+<h3>在 YouTube 打开原视频</h3>
+<p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，不会把账号交给插件，也不会开启 MusicFree 内下载。</p>
+<label for="video">视频 ID 或 YouTube 链接</label>
+<div class="yt"><input id="video" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="粘贴 11 位 ID 或视频链接"><a id="openVideo" class="action" rel="noreferrer" aria-disabled="true">打开 YouTube</a></div>
+<div class="note" role="status" id="videoHint"></div>
+</section>
+<h2>安装与验证</h2>
+<section id="install">
+<details open><summary>如何导入或恢复旧版？</summary>
+<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」中选择「添加插件」，再选「从网络地址安装」。也可在「订阅源管理」中添加地址并同步。</li><li>恢复旧版时，移除预览订阅，备份后从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b">历史版本</a>逐个重新安装。仅同步订阅可能跳过较低版本。</li></ol>
+<button id="stable">复制主分支订阅地址</button></details>
+<details><summary>哪些功能已经验证？</summary><p>2026-12-14 · 自动化测试通过。B 站兼容档通过无 Range 首请求、完整音轨解码和续传比对。标准纯音频仍可能返回 567。YouTube 播放器要求登录，未取得音轨。LRCLIB 已返回同步歌词。尚未完成 Android 真机和个人歌单验证。</p>
+<p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49293614118">查看测试记录</a></p></details>
+<details><summary>更新内容与隐私</summary><p>本次改进了旧歌曲标识识别、简繁体排序、分 P 校验与歌词时间精度。音源插件会向 LRCLIB 查询候选曲名，可将 autoLyric 设为 false 关闭。仅播放和下载你有权使用的内容。</p></details>
+</section>
+<footer>Johnson Hu · MusicFree 插件站<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/1">开发与反馈</a></footer>
+</main><div role="status" id="notice"></div>
+<script>
+const base="https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/";
+const preview=base+"preview-410/";
+let timer;
+async function copy(url){
+  try{
+    await navigator.clipboard.writeText(url);
+    const notice=document.querySelector("#notice");
+    notice.textContent="链接已复制";
+    clearTimeout(timer);
+    timer=setTimeout(()=>notice.textContent="",2300);
+  }catch{window.prompt("请长按复制链接",url)}
+}
+document.querySelector("#copy").onclick=()=>copy(preview+"plugins.json");
+document.querySelector("#stable").onclick=()=>copy(base+"main/plugins.json");
+const video=document.querySelector("#video"), openVideo=document.querySelector("#openVideo");
+function officialId(text){
+  if(/^[\w-]{11}$/.test(text)) return text;
+  try {
+    const u=new URL(text);
+    if(u.protocol!=="https:" || u.username || u.password || u.port) return;
+    if(u.hostname==="youtu.be") return u.pathname.slice(1).split("/")[0];
+    if(!/^(?:(?:m|music|www)\.)?youtube\.com$/.test(u.hostname)) return;
+    if(u.pathname==="/watch") return u.searchParams.get("v");
+    return (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})(?:\/|$)/)||[])[1];
+  } catch {}
+}
+video.addEventListener("input",()=>{
+  const text=video.value.trim(), id=officialId(text);
+  const ok=/^[\w-]{11}$/.test(id||"");
+  openVideo.removeAttribute("href");
+  if(ok) openVideo.href="https://www.youtube.com/watch?v="+id;
+  openVideo.setAttribute("aria-disabled",String(!ok));
+  document.querySelector("#videoHint").textContent=ok ? "目标视频 · "+id :
+      text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
+});
+const rows=[
+  ["bilibili","4.1.1","低音质档支持整段 MP4 下载，文件含视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.1.1","登录受限时，可用下方入口在 YouTube 打开","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
+];
+for(const [name,version,note,bg,color,icon] of rows){
+  const row=document.createElement("article");
+  row.className="row";
+  row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+name+'.js">下载 JS</a></div>';
+  row.querySelector("button").onclick=()=>copy(preview+name+".js");
+  row.querySelector("button").setAttribute("aria-label","复制 "+name+" 链接");
+  row.querySelector("a").setAttribute("aria-label","下载 "+name+".js");
+  document.querySelector("#list").appendChild(row);
+}
+</script>
+</html>

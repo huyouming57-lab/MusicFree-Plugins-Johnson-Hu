@@ -1,20 +1,30 @@
-# MusicFree-Plugins-Johnson-Hu
+# MusicFree 插件 · Johnson Hu
 
-适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · Johnson Hu
+适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 批量导入
+## 主分支订阅 · 4.1.1 / 3.1.0
 
-复制下面一整行，在 MusicFree 的「插件管理」中选「添加插件」→「从网络地址安装」。也可以在「订阅源管理」添加同一地址，再执行「同步订阅源」以便后续更新。
+**更新会替换同名插件。请先备份歌单。** B 站兼容下载已完成网络测试，YouTube 仍受登录限制。Android 真机尚未验收。
+
+**B 站**　进入「设置」→「下载」→「下载音质」选「低音质」。播放音质保持「标准」。这是全局下载设置，会影响其他平台。插件无法直接区分播放和下载，默认将低音质档用于兼容 MP4，选该档播放也会下载视频数据。兼容文件保留视频轨，可能显示为 m4a，体积较大。想保留低音质纯音频可将插件变量 mp4Quality 设为 off，或指定 standard、high、super 中的另一档用于 MP4。若平台不提供单文件或拒绝访问，兼容档仍可能失败。
+
+**YouTube**　登录仅由官方应用或浏览器处理。原版 MusicFree 可在歌曲更多菜单点 ID 复制，然后在 YouTube 打开原视频。有源码构建条件的用户可应用[可选跳转补丁](MusicFree-v1.0.0-youtube-open.patch)，为具有标准 ID 的 Youtube 歌曲增加外部播放菜单。补丁需重新构建，不随插件安装。该入口不授予 MusicFree 音频下载权限。
+
+复制这一整行，在「插件管理」选择「添加插件」→「从网络地址安装」。持续更新可在「订阅源管理」添加地址并同步。
 
 ```text
 https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins.json
 ```
 
-| 单独安装（复制链接） | 版本 | 用法 |
+| 单项导入 | 版本 | 主要改动 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.2 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.3 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
-| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 2.1.0 | 搜索并关联同步歌词，例 `Adele - Hello \| 4:55` |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.1.1 | BV、AV、分 P、兼容 MP4 下载 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.1.1 | 视频身份校验、跨页去重、访问限制处理 |
+| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 歌名与歌手联合检索、同步词和普通歌词 |
+
+**恢复旧版**　停用相关订阅，备份后从[固定基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b)下载三个 JS，通过本地文件安装覆盖。仅同步订阅可能跳过较低版本。避免同时订阅两个通道。
+
+**维护**　歌词解析与简繁数据改 LRCLIB，排序与自动取词改 Youtube，然后运行 `node tools/sync.cjs` 同步独立安装文件。用 `node tools/preview.cjs ../staging` 在单独目录生成预览版。静态导入页部署时把预览版三个 JS 与 docs/index.html 放在同一目录。
 
 GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「从本地文件安装」。安装前请备份。保留原平台名和歌曲 ID，不会重写已有歌单。其他平台的歌曲仍需对应插件。
 
@@ -26,9 +36,9 @@ GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「�
 - 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 或 DASH 清单时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
 - 上游接口会变动，可通过订阅源更新。离线回归测试可运行 `node test.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
 
-## Youtube 3.1.3 · 取源与自动重试
+## 历史记录 · Youtube 3.1.3 · 取源与自动重试
 
-在「插件管理」同步订阅源，确认 Youtube 显示 3.1.3 即可。原有 bilibili、LRCLIB、歌单、视频 ID 与歌词关联不用迁移。
+在「插件管理」同步订阅源后，当时版本为 Youtube 3.1.3。原有 bilibili、LRCLIB、歌单、视频 ID 与歌词关联不用迁移。
 
 - 恢复 0.2.1 的视频页优先策略。先读取当前视频的公开播放器数据，必要时使用页面提供的 WEB 配置。保留 3.1.2 的搜索排序、重复请求合并和 LRCLIB 自动取词。
 - 临时返回空音源、提示重新加载、超时或服务暂时异常时，插件会重新取源。一次调用至多 3 轮，额外等待 250 和 650 毫秒，目标总时限 9 秒。重试不复用上次的空响应。明确的登录要求、访问拒绝或限流会停止本轮请求。插件不会代为登录。
