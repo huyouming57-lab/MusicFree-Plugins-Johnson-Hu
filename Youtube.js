@@ -15,6 +15,7 @@ const HEADERS = {
 };
 const searches = new Map();
 const restrictions = new Map();
+const manifests = new Map();
 
 function fail(message) {
   return new Error("YouTube：" + message);
@@ -25,10 +26,11 @@ function idOf(value) {
   if (/^[\w-]{11}$/.test(value)) return value;
   try {
     const u = new URL(value), host = u.hostname.toLowerCase();
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) return;
     if (!/^(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)$/.test(host)) return;
     const id = host === "youtu.be"
       ? u.pathname.slice(1).split("/")[0]
-      : u.searchParams.get("v") ||
+      : u.pathname==="/watch" && u.searchParams.getAll("v").length===1 ? u.searchParams.get("v") :
         (u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})(?:\/|$)/) || [])[1];
     return /^[\w-]{11}$/.test(id || "") ? id : undefined;
   } catch (_) {}
@@ -228,7 +230,7 @@ function candidates(record,quality,muxed) {
     if (!u || /\.(?:mpd|m3u8)$/i.test(u.pathname) || seen.has(u.href)) continue;
     seen.add(u.href);
     const rate=Number(f.bitrate)||0;
-    const row={url:u.href,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
+    const row={url:u.href,size:Number(f.contentLength)||undefined,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
       score:audio?Math.abs(rate-target):rate};
     groups[row.kind].push(row);
   }
@@ -247,8 +249,8 @@ function candidates(record,quality,muxed) {
 }
 
 function httpStop(code, response) {
-  const retry = response && response.headers && response.headers["retry-after"];
-  const wait = Number(retry)*1000 || Date.parse(retry)-Date.now();
+  const retry = response && response.headers && (response.headers["retry-after"]||response.headers["Retry-After"]);
+  const wait = /^\d+$/.test(retry) ? Number(retry)*1000 : Date.parse(retry)-Date.now();
   return stopped("HTTP "+code, wait>0 ? wait : code===429 ? 60000 : 10000);
 }
 
@@ -259,9 +261,10 @@ function stopped(message,ms) {
 }
 
 // Authentication belongs to YouTube. Keep navigation separate from media URLs.
-function loginRequired(id) {
+function accessPrompt(id,code) {
   const watchUrl=ROOT+"/watch?v="+id;
-  const error=stopped("LOGIN_REQUIRED 请在 YouTube 官方应用或浏览器打开 "+watchUrl);
+  const error=stopped(code+" 请在 YouTube 官方应用或浏览器打开 "+watchUrl);
+  error.code=code;
   error.watchUrl=watchUrl;
   return error;
 }
@@ -273,10 +276,14 @@ function checkPlayer(r,id) {
   if (r.error && [401,403,429].includes(Number(r.error.code)))
     throw stopped("HTTP "+r.error.code,Number(r.error.code)===429?60000:10000);
   if (status.status && status.status!=="OK") {
-    if (status.status==="LOGIN_REQUIRED") throw loginRequired(id);
+    if (status.status==="LOGIN_REQUIRED")
+      throw accessPrompt(id,/not a bot|confirm you.re human|不是机器人/i.test(reason) ?
+        "VERIFICATION_REQUIRED" : "LOGIN_REQUIRED");
     if (status.status==="ERROR" && /page needs to be reloaded|try again later/i.test(reason))
       throw fail("视频页面暂时未加载完成");
-    throw stopped(status.status+" "+(reason||"当前视频无法播放"));
+    const label=["UNPLAYABLE","AGE_CHECK_REQUIRED","CONTENT_CHECK_REQUIRED","ERROR"].includes(status.status)
+      ? status.status : "PLAYBACK_RESTRICTED";
+    throw stopped(label+" 当前视频无法播放");
   }
   if (!r.videoDetails || r.videoDetails.videoId!==id) throw stopped("视频 ID 不匹配");
   if (!status.status && !r.videoDetails) throw fail("未收到播放器状态");
@@ -300,8 +307,11 @@ async function readPlayer(id,end,muxed) {
   if (page) {
     checkPlayer(page,id);
     if (candidates(page,"standard",muxed).length) return page;
-  } else if (/accounts\.google\.com\/ServiceLogin|consent\.youtube\.com\/save|id="captcha-form"/i.test(html)) {
-    throw loginRequired(id);
+  } else {
+    if (/id=["']captcha-form["']/i.test(html)) throw accessPrompt(id,"VERIFICATION_REQUIRED");
+    if (/consent\.youtube\.com\/save/i.test(html)) throw accessPrompt(id,"CONSENT_REQUIRED");
+    if (/accounts\.google\.com\/ServiceLogin/i.test(html) && !webConfig(html))
+      throw accessPrompt(id,"SIGN_IN_PAGE");
   }
   const config=webConfig(html);
   if (!config) {
@@ -358,12 +368,22 @@ async function probe(f,token,id,end) {
     if (!check.data || !check.data.byteLength ||
         !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/i.test(mime) ||
         (cr && !/^bytes 0-/i.test(cr))) throw fail("媒体内容或分段错误");
+    const range=cr && /^bytes 0-(\d+)\/(\d+)$/.exec(cr);
+    if (cr && (!range || Number(range[1])+1!==check.data.byteLength ||
+        Number(range[2])<=Number(range[1]) || (f.size && f.size!==Number(range[2]))))
+      throw fail("媒体长度不符");
     headers.Range="bytes=0-";
+    return {url:f.url,headers,maxAge:0,size:f.size || (range ? Number(range[2]) : undefined)};
   }
-  return {url:f.url,headers,maxAge:0};
+  return {url:f.url,headers,maxAge:0,streamOnly:true};
 }
 
 async function resolveOnce(id,quality,end,muxed) {
+  const key=id+":"+muxed;
+  const cached=manifests.get(key);
+  if(cached && cached.until>Date.now() && mediaURL(cached.url))
+    return {url:cached.url,headers:mediaHeaders(id),maxAge:0,streamOnly:true,manifestOnly:true};
+  manifests.delete(key);
   const record=await player(id,end,muxed);
   const groups=candidates(record,quality,muxed);
   if (!groups.length) {
@@ -374,16 +394,32 @@ async function resolveOnce(id,quality,end,muxed) {
       throw stopped("当前格式需要授权或播放器签名");
     if (!muxed && candidates(record,quality,true).length)
       throw stopped("仅有带音轨视频，已按设置关闭视频回退");
+    if(formats.some(f=>f && f.url && /[?&]expire=|\/expire\//.test(f.url) && !mediaURL(f.url)))
+      throw fail("音源已过期或无效");
     throw fail("没有直接音源");
   }
-  for (const group of groups) {
-    for(let i=0;i<group.length;i+=2) {
-      timeLeft(end,1900);
-      const ok=await firstUsable(group.slice(i,i+2),(f,t)=>probe(f,t,id,end),http);
-      if (ok) return ok;
+  // MusicFree may ask all four qualities for a download. Reuse a
+  // validated manifest only when this response had NO direct candidates.
+  // Never reuse a failed probe, or hide an audio URL for another quality.
+  async function choose() {
+    for (const group of groups) {
+      for(let i=0;i<group.length;i+=2) {
+        timeLeft(end,1900);
+        const ok=await firstUsable(group.slice(i,i+2),(f,t)=>probe(f,t,id,end),http);
+        if (ok) return ok;
+      }
     }
+    throw fail("音源探测失败");
   }
-  throw fail("音源暂时不可用");
+  if(groups.some(g=>g.some(f=>f.kind==="audio" || f.kind==="video"))) return choose();
+  const url=await shared("manifest:"+key,0,async()=>{
+    const result=await choose();
+    if(!mediaURL(result.url)) throw fail("音源已过期或无效");
+    if(manifests.size>=24) manifests.delete(manifests.keys().next().value);
+    manifests.set(key,{url:result.url,until:Date.now()+2000});
+    return result.url;
+  });
+  return {url,headers:mediaHeaders(id),maxAge:0,streamOnly:true,manifestOnly:true};
 }
 
 async function getMediaSource(item,quality) {
@@ -881,9 +917,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "Youtube",
-  description: "如提示 LOGIN_REQUIRED，请在歌曲更多菜单点 ID 复制，到 [YouTube 官网](https://www.youtube.com/) 打开原视频。登录仅在 YouTube 生效，不会授权插件下载。请勿在插件中填写密码或 Cookie。",
+  description: "登录或验证受限时，请在歌曲更多菜单点 ID 复制，到 [YouTube 官网](https://www.youtube.com/) 打开原视频。仅有流媒体清单时无法下载。外部登录不会授权插件。请勿在插件中填写密码或 Cookie。",
   author: "Johnson Hu",
-  version: "4.1.1",
+  version: "4.2.0",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

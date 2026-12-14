@@ -4,6 +4,7 @@
 const http = require("axios");
 const {spawnSync} = require("node:child_process");
 const plugin = require("./Youtube.js");
+const {fullFile}=require("./tests/full-file.cjs");
 const id="aqz-KE-bpKQ";
 const started=Date.now();
 let failed=false;
@@ -14,7 +15,10 @@ function classify(err) {
   const status=Number(err.response?.status);
   if (status) return "HTTP_"+status;
   const msg=String(err.message || "");
-  if (/LOGIN_REQUIRED|not a bot|sign in/i.test(msg)) return "LOGIN_REQUIRED";
+  if (["LOGIN_REQUIRED","VERIFICATION_REQUIRED","CONSENT_REQUIRED","SIGN_IN_PAGE"].includes(err.code)) return err.code;
+  if (/已过期/.test(msg)) return "EXPIRED_OR_INVALID";
+  if (/探测失败/.test(msg)) return "PROBE_FAILED";
+  if (/需要授权或播放器签名/.test(msg)) return "PROTECTED_OR_SIGNED";
   if (/UNPLAYABLE|AGE_CHECK_REQUIRED|CONTENT_CHECK_REQUIRED/.test(msg)) return "PLAYBACK_RESTRICTED";
   if (/没有直接音源/.test(msg)) return "NO_DIRECT_SOURCE";
   if (/超时|timeout/i.test(msg)) return "TIMEOUT_OR_NETWORK";
@@ -80,7 +84,16 @@ async function readMedia(src) {
     check(found,"TARGET_NOT_FOUND");
   });
   const src=await stage("resolve",()=>plugin.getMediaSource({id},"standard"));
-  if(src) await stage("audio-decode",()=>readMedia(src));
-  else log("audio-decode","BLOCKED_NO_SOURCE",Date.now()-started);
+  if(src) {
+    await stage("audio-decode",()=>readMedia(src));
+    if(src.streamOnly || /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(src.url)) {
+      failed=true;
+      log("download","STREAM_ONLY",Date.now()-started);
+    } else await stage("download-resume-decode",()=>fullFile(http,src,635));
+  } else {
+    failed=true;
+    log("audio-decode","BLOCKED_NO_SOURCE",Date.now()-started);
+    log("download","BLOCKED_NO_SOURCE",Date.now()-started);
+  }
   process.exitCode=failed?1:0;
 })().catch(()=>{log("test","UNEXPECTED_FAILURE",Date.now()-started);process.exitCode=1;});

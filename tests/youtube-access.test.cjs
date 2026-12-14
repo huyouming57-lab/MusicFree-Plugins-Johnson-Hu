@@ -30,7 +30,7 @@ test("login refusal exposes only the exact official watch link, never a playable
   for(const body of [denied,'<a href="https://accounts.google.com/ServiceLogin">Sign in</a>']){
     const {plugin,calls}=fixture(body);
     await assert.rejects(plugin.getMediaSource({id}),e=>{
-      assert.match(e.message,/LOGIN_REQUIRED/);
+      assert.equal(e.code,body===denied?"LOGIN_REQUIRED":"SIGN_IN_PAGE");
       assert(!e.message.includes("do-not-echo"));
       assert.equal(e.watchUrl,watch);
       assert.equal(e.url,undefined);
