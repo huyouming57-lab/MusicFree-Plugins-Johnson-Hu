@@ -53,7 +53,8 @@ async function request(url, data, config) {
       : await http.get(url, opts)).data;
   } catch (e) {
     const code=Number(e.response && e.response.status);
-    if ([401,403,429].includes(code)) throw stopped("HTTP "+code,code===429?60000:10000);
+    if (code>=400 && code<500 && code!==408)
+      throw stopped("HTTP "+code,code===429?60000:10000);
     throw fail(code ? "HTTP "+code : "网络请求失败或超时");
   }
 }
@@ -105,7 +106,7 @@ function shared(key, ttlMs, run) {
 // Prefer the first candidate. Start the backup only on failure or a slow
 // response. Never wait for a slow sibling once a checked source is available.
 function firstUsable(pair, probe, client) {
-  return new Promise(resolve => {
+  return new Promise((resolve,reject) => {
     let done = false, started = 0, pending = 0, timer;
     const tokens = [];
     function start() {
@@ -114,7 +115,15 @@ function firstUsable(pair, probe, client) {
       const token = client.CancelToken && client.CancelToken.source();
       if (token) tokens.push(token);
       pending++;
-      Promise.resolve().then(() => probe(item,token)).catch(() => null).then(result => {
+      Promise.resolve().then(() => probe(item,token)).catch(err => {
+        if (!done && err.cooldown) {
+          done=true;
+          clearTimeout(timer);
+          tokens.forEach(t=>{if(t!==token)t.cancel("access-refused");});
+          reject(err);
+        }
+        return null;
+      }).then(result => {
         pending--;
         if (done) return;
         if (result) {
@@ -139,8 +148,9 @@ function firstUsable(pair, probe, client) {
 // MusicFree may retry each quality after an access refusal. A brief per-video
 // cooldown prevents repeating the same request for every quality.
 function rememberBlock(id, error) {
+  if (!error.cooldown) error.cooldown=3000;
   if (restrictions.size >= 24) restrictions.delete(restrictions.keys().next().value);
-  restrictions.set(id, { error, until: Date.now() + (/HTTP 429/.test(error.message) ? 60000 : 10000) });
+  restrictions.set(id, { error, until: Date.now() + (error.cooldown || 3000) });
   return error;
 }
 
@@ -284,18 +294,14 @@ async function readPlayer(id,end,muxed) {
   return checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id);
 }
 
-async function player(id,end,muxed) {
+// Only share in-flight page loads. A transient empty result must never
+// become the source for the next attempt. This also keeps stale links out
+// of native playback recovery when the server invalidates a media URL.
+function player(id,end,muxed) {
   const block=restrictions.get(id);
   if (block && block.until>Date.now()) throw block.error;
   restrictions.delete(id);
-  return shared("player:"+id,15000,async()=>{
-    try {
-      return await readPlayer(id,end,muxed);
-    } catch (e) {
-      if (e.cooldown) rememberBlock(id,e);
-      throw e;
-    }
-  });
+  return shared("player:"+id+":"+muxed,0,()=>readPlayer(id,end,muxed));
 }
 
 function mediaHeaders(id) {
@@ -310,6 +316,11 @@ async function probe(f,token,id,end) {
     timeout:timeLeft(end,1900),responseType:manifest?"text":"arraybuffer",
     cancelToken:token && token.token,maxContentLength:manifest?524288:65536,
     onDownloadProgress:e=>{if(token && e.loaded>(manifest?524288:65536)) token.cancel("probe-limit");}
+  }).catch(err=>{
+    const code=Number(err.response && err.response.status);
+    if ([401,403,429].includes(code))
+      throw stopped("音源 HTTP "+code,code===429?60000:10000);
+    throw err;
   });
   if (![200,206].includes(check.status)) throw fail("音源 HTTP "+check.status);
   if (manifest) {
@@ -330,7 +341,16 @@ async function probe(f,token,id,end) {
 async function resolveOnce(id,quality,end,muxed) {
   const record=await player(id,end,muxed);
   const groups=candidates(record,quality,muxed);
-  if (!groups.length) throw fail("没有直接音源");
+  if (!groups.length) {
+    const s=record.streamingData || {};
+    const formats=[].concat(s.adaptiveFormats||[],s.formats||[]);
+    if (formats.some(f=>f && (f.drmFamilies || f.drmTrackType ||
+        /(?:^|&)s=/.test(f.signatureCipher || f.cipher || ""))))
+      throw stopped("当前格式需要授权或播放器签名");
+    if (!muxed && candidates(record,quality,true).length)
+      throw stopped("仅有带音轨视频，已按设置关闭视频回退");
+    throw fail("没有直接音源");
+  }
   for (const group of groups) {
     for(let i=0;i<group.length;i+=2) {
       timeLeft(end,1900);
@@ -338,7 +358,6 @@ async function resolveOnce(id,quality,end,muxed) {
       if (ok) return ok;
     }
   }
-  recent.delete("player:"+id);
   throw fail("音源暂时不可用");
 }
 
@@ -346,7 +365,27 @@ async function getMediaSource(item,quality) {
   const id = idOf(item && item.id) || idOf(item && item.videoId) || idOf(item && item.url);
   if (!id) throw fail("歌曲 ID 无效");
   const muxed=allowMuxed();
-  return shared("source:"+id+":"+quality+":"+muxed,0,()=>resolveOnce(id,quality,Date.now()+9000,muxed));
+  const prior=restrictions.get(id);
+  if (prior && prior.until>Date.now()) throw prior.error;
+  return shared("source:"+id+":"+quality+":"+muxed,0,async()=>{
+    // MusicFree stops a single lookup at 10 s. Bound the complete operation,
+    // including media probes and retry delays, inside that deadline.
+    const end=Date.now()+9000;
+    const delays=[0,250,650];
+    for (let attempt=0;attempt<delays.length;attempt++) {
+      const delay=delays[attempt];
+      const remaining=end-Date.now();
+      if (remaining<delay+350) break;
+      if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+      try {
+        return await resolveOnce(id,quality,end,muxed);
+      } catch (e) {
+        if (e.cooldown) throw rememberBlock(id,e);
+        if (attempt===delays.length-1 || end-Date.now()<1100) throw rememberBlock(id,e);
+      }
+    }
+    throw rememberBlock(id,fail("音源解析超时"));
+  });
 }
 
 
@@ -691,7 +730,7 @@ module.exports = {
   getLyric: autoLyric,
   platform: "Youtube",
   author: "Johnson Hu",
-  version: "3.1.2",
+  version: "3.1.3",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
