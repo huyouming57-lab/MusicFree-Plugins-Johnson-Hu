@@ -13,7 +13,7 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 | 单独安装（复制链接） | 版本 | 用法 |
 | --- | --- | --- |
 | [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 3.1.2 | 搜歌名和歌手，或输入 BV 号、av 号、含分 P 的视频链接 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.2 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 3.1.3 | 搜歌名和歌手，或粘贴 YouTube 视频链接 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 2.1.0 | 搜索并关联同步歌词，例 `Adele - Hello \| 4:55` |
 
 GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「从本地文件安装」。安装前请备份。保留原平台名和歌曲 ID，不会重写已有歌单。其他平台的歌曲仍需对应插件。
@@ -23,17 +23,25 @@ GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「�
 - 默认降低翻唱、混音、现场和合集的排序。想听特定版本时，将「现场」「翻唱」或 remix 等写入关键词。结果按页排序，播放始终按原视频 ID 请求。
 - 两个音源插件在取词时会向 lrclib.net 发送候选曲名，用时长和歌手等信息在本地筛选。可在各自插件变量将 `autoLyric` 设为 `false` 关闭。应用自身的相似歌词搜索由应用设置控制。手动使用 LRCLIB 时会提交搜索词或歌名与歌手。
 - 若视频有片头或版本不同，请在播放页手动关联歌词，按实际时长选版本。单曲用应用内歌词偏移校时。各插件的 `offsetMs` 单位为毫秒，正数延后，负数提前，修改后已缓存的歌词可能需重新获取。没有时间轴的文本无法逐行同步。
-- 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
+- 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 或 DASH 清单时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
 - 上游接口会变动，可通过订阅源更新。离线回归测试可运行 `node test.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
 
-## 3.1.2 搜索和取源提速
+## Youtube 3.1.3 · 取源与自动重试
 
-通过「同步订阅源」更新两个音源插件，确认版本为 3.1.2 后重新打开应用，选一首未下载的歌曲测试。不需要删除歌单、已下载文件或原有歌词关联。
+在「插件管理」同步订阅源，确认 Youtube 显示 3.1.3 即可。原有 bilibili、LRCLIB、歌单、视频 ID 与歌词关联不用迁移。
+
+- 恢复 0.2.1 的视频页优先策略。先读取当前视频的公开播放器数据，必要时使用页面提供的 WEB 配置。保留 3.1.2 的搜索排序、重复请求合并和 LRCLIB 自动取词。
+- 临时返回空音源、提示重新加载、超时或服务暂时异常时，插件会重新取源。一次调用至多 3 轮，额外等待 250 和 650 毫秒，目标总时限 9 秒。重试不复用上次的空响应。明确的登录要求、访问拒绝或限流会停止本轮请求。插件不会代为登录。
+- 优先纯音频。没有可用纯音频时，默认尝试含音轨的 MP4，也支持符合 MusicFree 格式的 HLS、DASH 清单。MP4 可能额外消耗视频流量，下载可能保存视频。如需关闭 MP4 视频回退，在 Youtube 插件变量中将 `allowMuxed` 填为 `false`。此开关仅控制直连的 MP4 视频，不限制流媒体清单的流量。
+- 验证命令和回归规则见 [AGENTS.md](AGENTS.md)。模拟测试验证重试与选源。在线结果只代表测试当时的网络和视频，不能保证其他设备可以播放。
+- [3.1.3 在线测试](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49249663315) GitHub Actions 回归测试通过。公开视频搜索命中，视频页返回 HTTP 200，播放器要求登录（LOGIN_REQUIRED），未取得可解码的音频。
+
+## 3.1.2 搜索和取源提速（历史版本）
 
 - bilibili 优先使用公开搜索接口。访客信息按需获取，同一关键词、类型、页码的结果在内存保留 60 秒。优先检测 B 站音频节点，减少等待备用节点的时间。重复取源仍会检测媒体响应。
 - Youtube 合并同时发出的相同搜索，首选音频地址失败或超过 350 毫秒未响应时尝试备用地址。收到登录要求后，同一视频短时间内不再重复申请不同音质。此版本不采集账号、密码或浏览器 Cookie。
 - [YouTube 在线测试记录](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49247514219) 使用 Blender Foundation 的 Big Buck Bunny。搜索命中，播放器响应为 `LOGIN_REQUIRED`，未取得音频，因此在线播放和下载未通过验证。不同网络、视频和设备的结果可能不同。
-- [在线测试脚本](youtube-online.cjs) 可在安装 Node.js、FFmpeg 与 axios 1.21.1 的环境运行 `node youtube-online.cjs`。脚本只在手动运行时测试固定的公开视频，无定时任务。成功需取得音源并解码音频，登录限制或网络错误会报告失败。音频只在内存中处理。
+- [在线测试脚本](youtube-online.cjs) 可在安装 Node.js、FFmpeg 与 axios 1.21.1 的环境运行 `node youtube-online.cjs`。脚本使用固定的公开视频，无定时任务。成功需取得音源并解码音频，登录限制或网络错误会报告失败。音频只在内存中处理。
 
 ## 3.1.1 播放与下载修正（保留）
 
