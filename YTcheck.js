@@ -313,6 +313,8 @@ function checkPlayer(r,id) {
   }
   if (!r.videoDetails || r.videoDetails.videoId!==id) throw stopped("视频 ID 不匹配");
   if (!status.status && !r.videoDetails) throw fail("未收到播放器状态");
+  const stream=r.streamingData||{};
+  mark(id,"count",[stream.adaptiveFormats,stream.formats].reduce((n,a)=>n+(Array.isArray(a)?a.length:0),0));
   mark(id,"phase","格式");
   mark(id,"ok",true);
   return r;
@@ -326,7 +328,7 @@ function timeLeft(end,limit) {
 
 async function readPlayer(id,end,muxed) {
   const state=entries.get(id);
-  if(state){delete state.get;delete state.head;delete state.ok;delete state.format;}
+  if(state){delete state.get;delete state.head;delete state.ok;delete state.format;delete state.count;delete state.probing;}
   mark(id,"phase","网页");
   const watch=ROOT+"/watch?v="+encodeURIComponent(id);
   const html=await request(watch,null,{
@@ -422,6 +424,7 @@ function audioQuality(rate) {
 async function probe(f,token,id,end) {
   const manifest=f.kind==="hls" || f.kind==="dash";
   const headers=mediaHeaders(id);
+  mark(id,"probing",true);
   mark(id,"phase",manifest?"清单":"分段");
   const check=await http.get(f.url,{
     headers:manifest?headers:Object.assign({},headers,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
@@ -582,34 +585,45 @@ function explain(e,d){
   if(/未读到|页面暂时|视频页返回/.test(m))return "网页解析失败";
   return (d.phase||"取源")+"失败";
 }
+// MusicFree v1.0.0 displays only one line each for title and artist.
+// Both start with the sample and the outcome, even before a media GET.
 function detail(d){
   const rows=[];
-  if(d.ok)rows.push("页面通过");
   if(d.get)rows.push("GET "+d.get);
   if(d.head)rows.push("HEAD "+d.head);
+  if(!rows.length && d.probing)return "未取得媒体响应";
+  if(!rows.length && d.ok)return (Number.isInteger(d.count)?d.count+" 个格式 · ":"")+"未请求媒体";
   return rows.join(" · ");
 }
 async function inspect(n,q) {
   const id=samples[n-1];
-  const row=(status,details)=>({id,title:n+" · "+status,artist:details||id,album:"YTcheck"});
+  function row(status,details) {
+    const label=n+" "+status;
+    const desc=details||"无媒体记录";
+    return {id,title:label,artist:label,album:desc};
+  }
   if(Date.now()<blockedUntil)return row("限流，已暂停","稍后重试");
   const prior=restrictions.get(id);
   if(!prior || prior.until<=Date.now())entries.set(id,{});
   const d=entries.get(id)||{};
   try{
     const src=await getMediaSource({id},q);
-    const kind=src.streamOnly?"清单":src.audioInfo.includesVideo?"带音轨视频":"纯音频";
-    const hint=src.streamOnly?"仅清单通过":src.fullLengthChecked?"预检通过":"仅分段通过";
-    return row(kind+" · "+hint,detail(src.trace||d)||id);
+    const kind=src.streamOnly?"":src.audioInfo.includesVideo?"视频":"音频";
+    const hint=src.streamOnly?"仅清单通过":src.fullLengthChecked?"预检通过":"仅分段";
+    return row(hint+(kind?" · "+kind:""),detail(src.trace||d)||(src.streamOnly?"清单可用":"未记录媒体状态"));
   }catch(e){
     rateLimit(e);
-    return row(explain(e,d),detail(d)||id);
+    return row(explain(e,d),detail(d));
   }
 }
 let running=null;
 async function search(query,page,type) {
   const empty={isEnd:true,data:[]};
-  const match=/^yt(all|14|25|36|[1-6])(low)?$/i.exec(String(query||"").trim());
+  const term=String(query||"").replace(/\s+/g,"").toLowerCase();
+  if(term==="yt0" && !(page>1) && (!type||type==="music")){
+    return {isEnd:true,data:[{id:"check-only",title:"YTcheck 1.1.0 已加载",artist:"已加载 1.1.0",album:"搜索 yt14 对照"}]};
+  }
+  const match=/^yt(all|14|25|36|[1-6])(low)?$/i.exec(term);
   if(!match || page>1 || (type && type!=="music"))return empty;
   const nums=match[1].toLowerCase()==="all"?"142536":match[1];
   const q=match[2]?"low":"standard";
@@ -618,7 +632,10 @@ async function search(query,page,type) {
     const data=[];
     for(const n of nums) {
       if(data.length && Date.now()>=blockedUntil)await new Promise(r=>setTimeout(r,700));
-      data.push(await inspect(Number(n),q));
+      try {data.push(await inspect(Number(n),q));}
+      catch(_){
+        data.push({id:samples[Number(n)-1],title:n+" 检查异常",artist:n+" 检查异常",album:"未得到结果"});
+      }
     }
     data.sort((a,b)=>samples.indexOf(a.id)-samples.indexOf(b.id));
     return {isEnd:true,data};
@@ -627,8 +644,8 @@ async function search(query,page,type) {
   try{return await task;}finally{if(running===task)running=null;}
 }
 module.exports={
-  platform:"YTcheck",author:"Johnson Hu",version:"1.0.0",appVersion:">=1.0.0",
-  description:"临时诊断。搜索 ytall 检查六条，yt14 比较 1 和 4，yt4low 测低档。结果仅表示预检，点击按应用音质重新取源。",
+  platform:"YTcheck",author:"Johnson Hu",version:"1.1.0",appVersion:">=1.0.0",
+  description:"搜索 yt14 对照第 1、4 条，ytall 检查六条，yt0 本地自检。结果仅表示预检，点击按应用音质重新取源。",
   cacheControl:"no-store",primaryKey:["id"],supportedSearchType:["music"],
   userVariables:[{key:"allowMuxed",name:"含音轨 MP4 回退",hint:"默认开启，填 false 关闭，视频会增加流量"}],
   search,
