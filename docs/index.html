@@ -29,21 +29,30 @@ footer{padding:26px 0 38px;color:#68667b}#notice{position:fixed;bottom:22px;left
 #playback{padding-block:20px}#playback h3{margin-bottom:6px}#playback p{color:#49495c}
 .yt{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}.yt input{border:1px solid #ccc9dd;min-width:0;width:100%;flex:1 1 270px;background:#fafaff;padding:12px;border-radius:12px;font:inherit}
 #openVideo{background:#4933bb;color:white}#openVideo[aria-disabled=true]{background:#e2e1ed;color:#545365;cursor:default}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:0 0 16px}
+.choices div{background:#f5f3ff;border-radius:12px;padding:14px 18px}.choices strong{color:#40299b}.choices p{margin:6px 0 0}
+code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;color:#704313;border-left:3px solid #d9842a;padding-left:12px}
+#notice{pointer-events:none}button:focus-visible,a:focus-visible{outline:3px solid #997afa;outline-offset:3px}
 </style>
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
 <div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
-<h1>音乐插件预览版</h1>
-<p>两个音源，一套同步歌词。安装前请备份歌单，预览版会替换同名插件。</p>
+<h1>音乐插件 4.2.0</h1>
+<p>从原订阅更新 bilibili 和 Youtube。LRCLIB 保持 3.1.0，升级前请备份歌单。</p>
 <button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
-<h2>兼容下载与官方播放</h2>
+<h2>播放与下载</h2>
 <section id="playback">
 <h3>B 站下载设置</h3>
-<p>在 MusicFree 的「设置」→「下载」中把下载音质设为「低音质」，播放音质保持「标准」。低音质会传输带声音的整段 MP4，文件较大。将插件变量 mp4Quality 设为 off 可恢复纯音频。</p>
-<h3>在 YouTube 打开原视频</h3>
-<p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，不会把账号交给插件，也不会开启 MusicFree 内下载。</p>
+<p>播放音质保持标准。在「设置」的「下载」中选择下载音质。该设置对所有平台生效，改档后请新建下载任务。</p>
+<div class="choices">
+<div><strong>低档兼容</strong><p>下载音质选「低」，插件变量保持默认。实测样本为 64 kbps，约 30 MB。</p></div>
+<div><strong>高档下载</strong><p>在 bilibili 插件变量中将 <code>mp4Quality</code> 填为 <code>high</code>，下载音质也选「高」。同一样本为 185 kbps，约 88 MB。</p></div>
+</div>
+<p class="notice">兼容 MP4 可能包含视频。将 <code>maxMp4MB</code> 填为 <code>100</code> 可排除大于 100 MB 的 MP4，填 <code>mp4Quality = off</code> 可关闭兼容模式。实际音质和体积随视频而变。</p>
+<h3 id="youtube">在 YouTube 打开原视频</h3>
+<p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，外部登录不会授权 MusicFree 播放或下载。这里仅在本地识别链接。</p>
 <label for="video">视频 ID 或 YouTube 链接</label>
 <div class="yt"><input id="video" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="粘贴 11 位 ID 或视频链接"><a id="openVideo" class="action" rel="noreferrer" aria-disabled="true">打开 YouTube</a></div>
 <div class="note" role="status" id="videoHint"></div>
@@ -51,17 +60,17 @@ footer{padding:26px 0 38px;color:#68667b}#notice{position:fixed;bottom:22px;left
 <h2>安装与验证</h2>
 <section id="install">
 <details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」中选择「添加插件」，再选「从网络地址安装」。也可在「订阅源管理」中添加地址并同步。</li><li>恢复旧版时，移除预览订阅，备份后从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b">历史版本</a>逐个重新安装。仅同步订阅可能跳过较低版本。</li></ol>
+<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。已订阅主分支的用户直接同步即可。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
 <button id="stable">复制主分支订阅地址</button></details>
-<details><summary>哪些功能已经验证？</summary><p>2026-12-14 · 自动化测试通过。B 站兼容档通过无 Range 首请求、完整音轨解码和续传比对。标准纯音频仍可能返回 567。YouTube 播放器要求登录，未取得音轨。LRCLIB 已返回同步歌词。尚未完成 Android 真机和个人歌单验证。</p>
-<p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49293614118">查看测试记录</a></p></details>
-<details><summary>更新内容与隐私</summary><p>本次改进了旧歌曲标识识别、简繁体排序、分 P 校验与歌词时间精度。音源插件会向 LRCLIB 查询候选曲名，可将 autoLyric 设为 false 关闭。仅播放和下载你有权使用的内容。</p></details>
+<details><summary>哪些功能已经验证？</summary><p>2026-12-14 · B 站样本的低档和高档均通过完整下载、整段音轨解码与续传比对。YouTube 搜索命中后要求身份验证，暂未验证应用内播放和下载。LRCLIB 返回了同步歌词。尚未完成 Android 真机断网重播。</p>
+<p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
+<details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
 </section>
-<footer>Johnson Hu · MusicFree 插件站<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/1">开发与反馈</a></footer>
+<footer>Johnson Hu · MusicFree 插件站<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/3">开发与反馈</a></footer>
 </main><div role="status" id="notice"></div>
 <script>
 const base="https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/";
-const preview=base+"preview-410/";
+const release=base+"main/";
 let timer;
 async function copy(url){
   try{
@@ -72,8 +81,8 @@ async function copy(url){
     timer=setTimeout(()=>notice.textContent="",2300);
   }catch{window.prompt("请长按复制链接",url)}
 }
-document.querySelector("#copy").onclick=()=>copy(preview+"plugins.json");
-document.querySelector("#stable").onclick=()=>copy(base+"main/plugins.json");
+document.querySelector("#copy").onclick=()=>copy(release+"plugins.json");
+document.querySelector("#stable").onclick=()=>copy(release+"plugins.json");
 const video=document.querySelector("#video"), openVideo=document.querySelector("#openVideo");
 function officialId(text){
   if(/^[\w-]{11}$/.test(text)) return text;
@@ -82,7 +91,7 @@ function officialId(text){
     if(u.protocol!=="https:" || u.username || u.password || u.port) return;
     if(u.hostname==="youtu.be") return u.pathname.slice(1).split("/")[0];
     if(!/^(?:(?:m|music|www)\.)?youtube\.com$/.test(u.hostname)) return;
-    if(u.pathname==="/watch") return u.searchParams.get("v");
+    if(u.pathname==="/watch" && u.searchParams.getAll("v").length===1) return u.searchParams.get("v");
     return (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})(?:\/|$)/)||[])[1];
   } catch {}
 }
@@ -96,15 +105,15 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.1.1","低音质档支持整段 MP4 下载，文件含视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.1.1","登录受限时，可用下方入口在 YouTube 打开","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["bilibili","4.2.0","低档兼容下载，可选高档音轨和文件上限","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.2.0","登录受限时，可用下方入口在 YouTube 打开","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
 ];
 for(const [name,version,note,bg,color,icon] of rows){
   const row=document.createElement("article");
   row.className="row";
-  row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+name+'.js">下载 JS</a></div>';
-  row.querySelector("button").onclick=()=>copy(preview+name+".js");
+  row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+release+name+'.js">下载 JS</a></div>';
+  row.querySelector("button").onclick=()=>copy(release+name+".js");
   row.querySelector("button").setAttribute("aria-label","复制 "+name+" 链接");
   row.querySelector("a").setAttribute("aria-label","下载 "+name+".js");
   document.querySelector("#list").appendChild(row);

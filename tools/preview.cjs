@@ -10,7 +10,9 @@ for (const plugin of list.plugins) {
   const name=plugin.name+".js";
   const code=fs.readFileSync(name,"utf8");
   if(plugin.url!==prefix+"main/"+name || !code.includes(plugin.url))throw Error("Unexpected release URL");
-  const url=prefix+"preview-410/"+name;
+  const ref=process.argv[3];
+  if(!ref || !/^[a-zA-Z0-9_-]*[a-zA-Z0-9]$/.test(ref) || ref==="main")throw Error("Specify an existing preview branch as the second argument");
+  const url=prefix+ref+"/"+name;
   fs.writeFileSync(path.join(out,name),code.replace(plugin.url,url));
   plugin.url=url;
 }
