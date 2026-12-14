@@ -2,22 +2,16 @@
 
 const pkg = require("axios"), http = pkg.default || pkg;
 const ROOT = "https://www.youtube.com";
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+  "AppleWebKit/537.36 (KHTML, like Gecko) " +
+  "Chrome/142.0.0.0 Safari/537.36";
+
 const HEADERS = {
   "user-agent": UA,
   referer: ROOT + "/",
-  origin: ROOT
-};
-const CLIENT = {
-  clientName: "VISIONOS",
-  clientVersion: "1.02",
-  deviceMake: "Apple",
-  deviceModel: "RealityDevice17,1",
-  osName: "visionOS",
-  osVersion: "26.5.23O471",
-  userAgent: UA,
-  hl: "en",
-  gl: "US"
+  origin: ROOT,
+  accept: "*/*",
 };
 const searches = new Map();
 const restrictions = new Map();
@@ -58,9 +52,9 @@ async function request(url, data, config) {
       ? await http.post(url, data, opts)
       : await http.get(url, opts)).data;
   } catch (e) {
-    throw fail(e.response
-      ? "HTTP " + e.response.status + "，网络或音源访问被拒绝"
-      : "网络请求失败或超时");
+    const code=Number(e.response && e.response.status);
+    if ([401,403,429].includes(code)) throw stopped("HTTP "+code,code===429?60000:10000);
+    throw fail(code ? "HTTP "+code : "网络请求失败或超时");
   }
 }
 
@@ -150,169 +144,216 @@ function rememberBlock(id, error) {
   return error;
 }
 
-async function player(id) {
-  const block = restrictions.get(id);
-  if (block && block.until > Date.now()) throw block.error;
+// The watch page is the canonical source of both the player response and
+// current WEB configuration. Never reuse visitor data from a different video.
+function webConfig(html) {
+  function field(key) {
+    const m = new RegExp('"' + key + '"\\s*:\\s*"([^"\\n]+)"').exec(html);
+    return m && m[1];
+  }
+  const clientVersion = field("INNERTUBE_CLIENT_VERSION");
+  if (!clientVersion) return null;
+  const visitorData = field("VISITOR_DATA");
+  const client = {clientName:"WEB",clientVersion,hl:"en",gl:"US"};
+  if (visitorData) client.visitorData = visitorData;
+  return {client,key:field("INNERTUBE_API_KEY")};
+}
+
+function webRequest(method,config,body,timeout) {
+  const client = config.client;
+  const headers = Object.assign({},HEADERS,{
+    "content-type":"application/json",
+    "x-youtube-client-name":"1",
+    "x-youtube-client-version":client.clientVersion
+  });
+  if (client.visitorData) headers["x-goog-visitor-id"] = client.visitorData;
+  const key = config.key ? "&key="+encodeURIComponent(config.key) : "";
+  return request(ROOT+"/youtubei/v1/"+method+"?prettyPrint=false"+key,
+    Object.assign({},body,{context:{client}}),{headers,timeout});
+}
+
+function allowMuxed() {
+  const values = typeof env !== "undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
+  return !/^(?:off|false|0|no)$/i.test(String(values.allowMuxed || "").trim());
+}
+
+function mediaURL(raw) {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol!=="https:" || !/(^|\.)googlevideo\.com$/i.test(u.hostname) ||
+        u.port || u.username || u.password || u.searchParams.get("sabr")==="1") return null;
+    const expiry = u.searchParams.get("expire") || (u.pathname.match(/\/expire\/(\d+)/)||[])[1];
+    if (expiry && !(Number(expiry)*1000 > Date.now()+30000)) return null;
+    return u;
+  } catch (_) { return null; }
+}
+
+function directURL(format) {
+  if (format.url) return mediaURL(format.url);
+  const fields = new URL("https://invalid.local/?" + (format.signatureCipher || format.cipher || "")).searchParams;
+  if (fields.get("s")) return null;
+  const url = mediaURL(fields.get("url"));
+  const sig = fields.get("sig") || fields.get("signature");
+  if (url && sig) url.searchParams.set(fields.get("sp") || "signature",sig);
+  return url;
+}
+
+// Only the three kinds below are passed to the probe. A manifest is a
+// distinct stream type to MusicFree, and must never carry an audio range.
+function candidates(record,quality,muxed) {
+  const stream=record.streamingData || {};
+  const target={low:64000,standard:128000,high:192000,super:256000}[quality] || 128000;
+  const groups = {audio:[],video:[],manifest:[]};
+  const seen = new Set();
+  for (const f of [].concat(stream.adaptiveFormats || [],stream.formats || [])) {
+    if (!f || f.drmFamilies || f.drmTrackType || f.licenseInfos) continue;
+    const mime=String(f.mimeType || "");
+    const audio=/^audio\//i.test(mime);
+    if (!audio && !(muxed && /^video\/mp4/i.test(mime) &&
+        (f.audioQuality || Number(f.audioSampleRate)>0 || /mp4a/i.test(mime)))) continue;
+    const u=directURL(f);
+    if (!u || /\.(?:mpd|m3u8)$/i.test(u.pathname) || seen.has(u.href)) continue;
+    seen.add(u.href);
+    const rate=Number(f.bitrate)||0;
+    const row={url:u.href,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
+      score:audio?Math.abs(rate-target):rate};
+    groups[row.kind].push(row);
+  }
+  groups.audio.sort((a,b)=>Number(b.mp4)-Number(a.mp4) || a.score-b.score);
+  groups.video.sort((a,b)=>a.score-b.score);
+  for (const kind of ["hls","dash"]) {
+    const u=mediaURL(stream[kind+"ManifestUrl"]);
+    if (u && u.pathname.toLowerCase().endsWith(kind==="hls"?".m3u8":".mpd"))
+      groups.manifest.push({url:u.href,kind});
+  }
+  // Prefer audio. Never race a much larger video against a working audio URL.
+  const formats=groups.audio.slice(0,2);
+  const other=groups.audio.find(x=>x.mp4!==groups.audio[0].mp4 && !formats.includes(x));
+  if (other) formats.push(other);
+  return [formats,groups.video.slice(0,2),groups.manifest].filter(group=>group.length);
+}
+
+function stopped(message,ms) {
+  const e=fail(message);
+  e.cooldown=ms||10000;
+  return e;
+}
+
+function checkPlayer(r,id) {
+  if (!r || typeof r!=="object") throw fail("播放器响应为空");
+  const status=r.playabilityStatus || {};
+  const reason=String(status.reason||"");
+  if (r.error && [401,403,429].includes(Number(r.error.code)))
+    throw stopped("HTTP "+r.error.code,Number(r.error.code)===429?60000:10000);
+  if (status.status && status.status!=="OK") {
+    if (status.status==="ERROR" && /page needs to be reloaded|try again later/i.test(reason))
+      throw fail("视频页面暂时未加载完成");
+    throw stopped(status.status+" "+(reason||"当前视频无法播放"));
+  }
+  if (r.videoDetails && r.videoDetails.videoId!==id) throw stopped("视频 ID 不匹配");
+  if (!status.status && !r.videoDetails) throw fail("未收到播放器状态");
+  return r;
+}
+
+function timeLeft(end,limit) {
+  const left=end-Date.now();
+  if (left<150) throw fail("音源解析超时");
+  return Math.min(left,limit);
+}
+
+async function readPlayer(id,end,muxed) {
+  const watch=ROOT+"/watch?v="+encodeURIComponent(id);
+  const html=await request(watch,null,{
+    timeout:timeLeft(end,3100),
+    headers:Object.assign({},HEADERS,{"cache-control":"no-cache",pragma:"no-cache"})
+  });
+  if (typeof html!=="string") throw fail("视频页返回格式异常");
+  const page=json(html,"ytInitialPlayerResponse");
+  if (page) {
+    checkPlayer(page,id);
+    if (candidates(page,"standard",muxed).length) return page;
+  } else if (/accounts\.google\.com\/ServiceLogin|consent\.youtube\.com\/save|id="captcha-form"/i.test(html)) {
+    throw stopped("LOGIN_REQUIRED 需要在 YouTube 完成登录或确认");
+  }
+  const config=webConfig(html);
+  if (!config) {
+    if (page) return page;
+    throw fail("未读到视频页播放器信息");
+  }
+  return checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id);
+}
+
+async function player(id,end,muxed) {
+  const block=restrictions.get(id);
+  if (block && block.until>Date.now()) throw block.error;
   restrictions.delete(id);
-  return shared("player:" + id, 15000, async function() {
-    let r;
+  return shared("player:"+id,15000,async()=>{
     try {
-      r = await request(
-        ROOT + "/youtubei/v1/player?prettyPrint=false",
-        { videoId: id, context: { client: CLIENT } },
-        {
-          timeout: 4200,
-          headers: Object.assign({}, HEADERS, {
-            "content-type": "application/json",
-            "x-youtube-client-name": "101",
-            "x-youtube-client-version": "1.02"
-          })
-        }
-      );
+      return await readPlayer(id,end,muxed);
     } catch (e) {
-      if (/HTTP (401|403|429)/.test(e.message)) throw rememberBlock(id,e);
+      if (e.cooldown) rememberBlock(id,e);
+      throw e;
     }
-    // Public watch page fallback when the API schema or client version changes.
-    if (!r || !r.playabilityStatus || (r.playabilityStatus.status==="OK" && !r.streamingData)) {
-      const html = await request(ROOT+"/watch?v="+encodeURIComponent(id),null,{timeout:2800});
-      r = json(String(html),"ytInitialPlayerResponse");
-    }
-    if (!r || typeof r !== "object") throw fail("播放器返回格式异常");
-    const status = r.playabilityStatus || {};
-    if (status.status && status.status !== "OK") {
-      throw rememberBlock(id,fail(status.status + " " + (status.reason || "视频需要登录或当前无法播放")));
-    }
-    if (r.videoDetails && r.videoDetails.videoId !== id) {
-      throw fail("返回的视频与原歌曲不一致");
-    }
-    return r;
   });
 }
 
-async function getMediaSource(item, quality) {
+function mediaHeaders(id) {
+  return {"user-agent":UA,referer:ROOT+"/watch?v="+id};
+}
+
+async function probe(f,token,id,end) {
+  const manifest=f.kind==="hls" || f.kind==="dash";
+  const headers=mediaHeaders(id);
+  const check=await http.get(f.url,{
+    headers:manifest?headers:Object.assign({},headers,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
+    timeout:timeLeft(end,1900),responseType:manifest?"text":"arraybuffer",
+    cancelToken:token && token.token,maxContentLength:manifest?524288:65536,
+    onDownloadProgress:e=>{if(token && e.loaded>(manifest?524288:65536)) token.cancel("probe-limit");}
+  });
+  if (![200,206].includes(check.status)) throw fail("音源 HTTP "+check.status);
+  if (manifest) {
+    const body=String(check.data || "");
+    const pattern=f.kind==="hls"?/^\s*#EXTM3U/:/^\s*(?:<\?xml[^>]+>\s*)?<MPD[\s>]/i;
+    if (!pattern.test(body)) throw fail("播放清单格式无效");
+  } else {
+    const mime=String(check.headers && check.headers["content-type"]||"");
+    const cr=check.headers && check.headers["content-range"];
+    if (!check.data || !check.data.byteLength ||
+        !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/i.test(mime) ||
+        (cr && !/^bytes 0-/i.test(cr))) throw fail("媒体内容或分段错误");
+    headers.Range="bytes=0-";
+  }
+  return {url:f.url,headers,maxAge:0};
+}
+
+async function resolveOnce(id,quality,end,muxed) {
+  const record=await player(id,end,muxed);
+  const groups=candidates(record,quality,muxed);
+  if (!groups.length) throw fail("没有直接音源");
+  for (const group of groups) {
+    for(let i=0;i<group.length;i+=2) {
+      timeLeft(end,1900);
+      const ok=await firstUsable(group.slice(i,i+2),(f,t)=>probe(f,t,id,end),http);
+      if (ok) return ok;
+    }
+  }
+  recent.delete("player:"+id);
+  throw fail("音源暂时不可用");
+}
+
+async function getMediaSource(item,quality) {
   const id = idOf(item && item.id) || idOf(item && item.videoId) || idOf(item && item.url);
   if (!id) throw fail("歌曲 ID 无效");
-
-  // Do not cache a resolved URL across native retries.
-  return shared("source:" + id + ":" + quality, 0, async function() {
-    const end = Date.now()+9000;
-    const r = await player(id), stream = r.streamingData || {}, list = [];
-    const target = quality === "low" ? 64000 :
-      quality === "high" || quality === "super" ? 256000 : 128000;
-
-    (stream.adaptiveFormats || []).concat(stream.formats || []).forEach(function(f) {
-      if (f.drmFamilies || !/^audio\//.test(f.mimeType || "")) return;
-      try {
-        const cipher = new URL(
-          "https://invalid.local/?" + (f.signatureCipher || f.cipher || "")
-        ).searchParams;
-        if (cipher.get("s")) return;
-        const u = new URL(f.url || cipher.get("url"));
-
-        if (cipher.get("sig") || cipher.get("signature")) {
-          u.searchParams.set(
-            cipher.get("sp") || "signature",
-            cipher.get("sig") || cipher.get("signature")
-          );
-        }
-        list.push({
-          url: u.toString(),
-          rank: /^audio\/mp4/.test(f.mimeType) ? 0 : 1,
-          score: Math.abs((Number(f.bitrate) || 0) - target)
-        });
-      } catch (_) {}
-    });
-
-    if (stream.hlsManifestUrl) {
-      list.push({
-        url: stream.hlsManifestUrl,
-        rank: 2,
-        score: 0,
-        hls: true
-      });
-    }
-
-    const valid = list.filter(function(f) {
-      try {
-        const u = new URL(f.url);
-        const exp = Number(
-          u.searchParams.get("expire") ||
-          (u.pathname.match(/\/expire\/(\d+)/) || [])[1]
-        );
-        return u.protocol === "https:" &&
-          /(?:^|\.)googlevideo\.com$/.test(u.hostname) &&
-          !u.username && !u.password && !u.port &&
-
-          u.searchParams.get("sabr") !== "1" &&
-          (!exp || exp * 1000 > Date.now() + 45000) &&
-          (!f.hls || /\.m3u8$/.test(u.pathname));
-      } catch (_) {
-        return false;
-      }
-    }).sort(function(a, b) {
-      return a.rank - b.rank || a.score - b.score;
-    });
-
-    if (!valid.length) {
-      throw fail("没有直接音源；此视频可能要求签名、播放令牌或登录验证");
-    }
-
-    // A second bitrate of the same codec can still be healthy. Keep the
-    // requested quality first, and only try HLS after direct audio.
-    const direct = valid.filter((f,i,all) => !f.hls && all.findIndex(g=>g.url===f.url)===i);
-    const choices = direct.slice(0,2);
-    const alternative = direct.find(f=>!choices.includes(f) && f.rank!==direct[0].rank);
-    if (alternative) choices.push(alternative);
-    let last;
-    async function probe(f, cancel) {
-      const left = end - Date.now();
-      if (left < 150) return null;
-      try {
-        const check = await http.get(f.url, {
-          headers: f.hls ? HEADERS : Object.assign({}, HEADERS, {Range:"bytes=0-511","Accept-Encoding":"identity"}),
-          timeout: Math.min(2100,left),
-          responseType: f.hls ? "text" : "arraybuffer",
-          cancelToken: cancel && cancel.token,
-          maxContentLength: 65536,
-          onDownloadProgress: function(e) {
-            if (e.loaded > 65536 && cancel) cancel.cancel("probe-limit");
-          }
-        });
-        const mime = String(check.headers && check.headers["content-type"] || "").toLowerCase();
-        const cr = check.headers && check.headers["content-range"];
-        if (![200,206].includes(check.status) || (f.hls
-          ? !/^\s*#EXTM3U/.test(String(check.data))
-          : !check.data || !check.data.byteLength ||
-            !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/.test(mime) ||
-            (cr && !/^bytes 0-/i.test(cr)))) {
-          throw fail("音源返回非媒体内容或分段错误");
-        }
-        // Never attach Range to a manifest or its child requests.
-        const playback = f.hls ? HEADERS : Object.assign({},HEADERS,{Range:"bytes=0-"});
-        return { url:f.url, headers:playback, maxAge:0 };
-      } catch (e) {
-        last = e.response ? fail("音源 HTTP " + e.response.status) : fail("音源检测失败或超时");
-        return null;
-      }
-    }
-    for (let i=0; i<choices.length && Date.now()<end; i+=2) {
-      const ok = await firstUsable(choices.slice(i,i+2),probe,http);
-      if (ok) return ok;
-    }
-    const manifest = valid.find(f=>f.hls);
-    if (manifest && Date.now()<end) {
-      const ok = await firstUsable([manifest],probe,http);
-      if (ok) return ok;
-    }
-    recent.delete("player:"+id);
-    throw last || fail("音源解析超时");
-  });
+  const muxed=allowMuxed();
+  return shared("source:"+id+":"+quality+":"+muxed,0,()=>resolveOnce(id,quality,Date.now()+9000,muxed));
 }
+
 
 async function importMusicItem(value) {
   const id = idOf(value);
   if (!id) throw fail("请输入 YouTube 视频链接或 ID");
-  const r = await player(id), v = r.videoDetails;
+  const r = await player(id,Date.now()+9000,allowMuxed()), v = r.videoDetails;
   if (!v) throw fail("没有取得视频信息");
   const t = v.thumbnail && v.thumbnail.thumbnails || [];
   return {
@@ -421,40 +462,13 @@ async function search(query, page, type) {
         );
         if (typeof html !== "string") throw fail("搜索页面异常");
 
-        const version = (
-          html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || []
-        )[1];
-        const visitor = (
-          html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/) || []
-        )[1];
-
-        s.client = {
-          clientName: "WEB",
-          clientVersion: version,
-          visitorData: visitor,
-          hl: "en",
-          gl: "US"
-        };
-
+        s.config = webConfig(html);
         result = json(html, "ytInitialData");
         if (!result) throw fail("没有读取到搜索结果，可能需要网站访问验证");
       } else {
         const token = previous.next;
-        if (!s.client.clientVersion) throw fail("未取得搜索分页参数，请重新搜索");
-
-        result = await request(
-          ROOT + "/youtubei/v1/search?prettyPrint=false",
-          { context: { client: s.client }, continuation: token },
-          {
-            headers: Object.assign({}, HEADERS, {
-              "content-type": "application/json",
-              "x-youtube-client-name": "1",
-              "x-youtube-client-version": s.client.clientVersion
-            }, s.client.visitorData
-              ? { "x-goog-visitor-id": s.client.visitorData }
-              : {})
-          }
-        );
+        if (!s.config) throw fail("未取得搜索分页参数，请重新搜索");
+        result = await webRequest("search",s.config,{continuation:token},6500);
       }
       const parsed = parseSearch(result);
       parsed.data = ordered(query,parsed.data);
@@ -670,6 +684,7 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
+    {key:"allowMuxed",name:"无纯音频时使用带声音的 MP4",hint:"默认开启，可能增加流量或下载视频，填写 false 关闭"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
     {key:"offsetMs",name:"歌词延后毫秒数",hint:"例如 500 或 -500"}
   ],

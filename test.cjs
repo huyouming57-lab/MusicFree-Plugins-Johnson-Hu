@@ -7,7 +7,19 @@ const {plugins} = require("./plugins.json");
 const read = name => fs.readFileSync(path.join(__dirname,name+".js"),"utf8");
 const env = {};
 const http = {};
-const libs = {axios:http,he:{decode:x=>x},"crypto-js":{MD5:x=>crypto.createHash('md5').update(x).digest('hex')},dayjs:{}};
+// Render the player fixture through the public page, as MusicFree sees it.
+const transport = new Proxy(http,{get(target,key) {
+  if(key!=="get")return target[key];
+  return async (url,c)=>{
+    if(url.startsWith("https://www.youtube.com/watch?v=")) {
+      const videoId=new URL(url).searchParams.get("v");
+      const response=await target.post("fixture",{videoId});
+      return {data:"var ytInitialPlayerResponse = "+JSON.stringify(response.data)+";"};
+    }
+    return target.get(url,c);
+  };
+}});
+const libs = {axios:transport,he:{decode:x=>x},"crypto-js":{MD5:x=>crypto.createHash('md5').update(x).digest('hex')},dayjs:{}};
 const [b,y,l] = plugins.map(row=>{
   const mod={exports:{}};
   Function("require","module","env",read(row.name))(name=>libs[name],mod,{getUserVariables:()=>env});
