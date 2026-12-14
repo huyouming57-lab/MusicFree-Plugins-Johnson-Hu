@@ -1144,7 +1144,7 @@ module.exports = {
   platform: "bilibili",
   author: "Johnson Hu",
   version: "4.1.0",
-  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
+  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
   primaryKey: ["id", "aid", "bvid", "cid"],

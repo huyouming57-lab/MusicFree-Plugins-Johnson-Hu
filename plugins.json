@@ -1,23 +1,23 @@
 {
-  "name": "MusicFree · Johnson Hu",
+  "name": "MusicFree · Johnson Hu · Preview",
   "plugins": [
     {
       "name": "bilibili",
       "version": "4.1.0",
       "author": "Johnson Hu",
-      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js"
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js"
     },
     {
       "name": "Youtube",
       "version": "4.1.0",
       "author": "Johnson Hu",
-      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js"
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js"
     },
     {
       "name": "LRCLIB",
       "version": "3.1.0",
       "author": "Johnson Hu",
-      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js"
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/LRCLIB.js"
     }
   ]
 }

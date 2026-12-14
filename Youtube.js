@@ -864,7 +864,7 @@ module.exports = {
   platform: "Youtube",
   author: "Johnson Hu",
   version: "4.1.0",
-  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
+  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
   primaryKey: ["id"],

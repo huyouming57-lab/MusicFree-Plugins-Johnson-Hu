@@ -907,7 +907,7 @@ module.exports = {
   platform: "LRCLIB",
   author: "Johnson Hu",
   version: "3.1.0",
-  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js",
+  srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/LRCLIB.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
   primaryKey: ["id", "rawLrc"],
