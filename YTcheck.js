@@ -77,7 +77,10 @@ async function request(url, data, config) {
 function json(html, name) {
   const m = new RegExp("(?:var\\s+)?" + name + "\\s*=\\s*").exec(html);
   if (!m) return;
-  const start = m.index + m[0].length;
+  return objectAt(html,m.index+m[0].length);
+}
+function objectAt(html,start) {
+  if(html[start]!=="{")return;
   let depth = 0, quoted = false, escaped = false;
   for (let i = start; i < html.length; i++) {
     const c = html[i];
@@ -181,9 +184,18 @@ function webConfig(html) {
   const clientVersion = field("INNERTUBE_CLIENT_VERSION");
   if (!clientVersion) return null;
   const visitorData = field("VISITOR_DATA");
-  const client = {clientName:"WEB",clientVersion,hl:"en",gl:"US"};
+  // Keep the locale negotiated on this same page. Never assume a country.
+  // Read only ordinary playback metadata, never execute page scripts.
+  const keyMatch=/"INNERTUBE_CONTEXT"\s*:\s*/.exec(html);
+  const context=keyMatch && objectAt(html,keyMatch.index+keyMatch[0].length);
+  const current=context && context.client || {};
+  const client = {clientName:"WEB",clientVersion};
+  const hl=current.hl||field("HL"), gl=current.gl||field("GL");
+  if(typeof hl==="string" && /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/i.test(hl))client.hl=hl;
+  if(typeof gl==="string" && /^[A-Z]{2}$/.test(gl))client.gl=gl;
+  const stamp=/"STS"\s*:\s*"?(\d{4,6})"?(?=\s*[,}])/.exec(html);
   if (visitorData) client.visitorData = visitorData;
-  return {client,key:field("INNERTUBE_API_KEY")};
+  return {client,key:field("INNERTUBE_API_KEY"),stamp:stamp?Number(stamp[1]):0};
 }
 
 function webRequest(method,config,body,timeout) {
@@ -193,6 +205,12 @@ function webRequest(method,config,body,timeout) {
     "x-youtube-client-name":"1",
     "x-youtube-client-version":client.clientVersion
   });
+  if(method==="player") {
+    headers.referer=ROOT+"/watch?v="+encodeURIComponent(body.videoId);
+    if(config.stamp)body=Object.assign({},body,{
+      playbackContext:{contentPlaybackContext:{signatureTimestamp:config.stamp}}
+    });
+  }
   if (client.visitorData) headers["x-goog-visitor-id"] = client.visitorData;
   const key = config.key ? "&key="+encodeURIComponent(config.key) : "";
   return request(ROOT+"/youtubei/v1/"+method+"?prettyPrint=false"+key,
@@ -294,7 +312,40 @@ function accessPrompt(id,code) {
   return error;
 }
 
-function checkPlayer(r,id) {
+// Describe why page formats could not be used, independently of the
+// subsequent player response. Keep no media URLs or raw platform messages.
+function pageSummary(page,muxed) {
+  const s=page.streamingData||{};
+  const all=[].concat(s.adaptiveFormats||[],s.formats||[]).filter(Boolean);
+  const sound=all.filter(f=>/^audio\//i.test(f.mimeType||"") || (/^video\/mp4/i.test(f.mimeType||"") &&
+    (f.audioQuality||Number(f.audioSampleRate)>0||/mp4a/i.test(f.mimeType))));
+  const counts={};
+  for(const f of sound){
+    const cipher=f.signatureCipher||f.cipher||"";
+    let key="不兼容";
+    if(f.drmFamilies||f.drmTrackType||f.licenseInfos)key="受保护";
+    else if(!muxed && /^video\//i.test(f.mimeType||""))key="视频关闭";
+    else if(!f.url && /(?:^|&)s=/.test(cipher))key="需签名";
+    else if(/[?&]sabr=1(?:&|$)/.test(f.url||""))key="特殊流";
+    else if(!f.url && !cipher)key="缺地址";
+    else if(directURL(f))key="格式不符";
+    counts[key]=(counts[key]||0)+1;
+  }
+  const flags=Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+  if(!flags.length)return all.length?"无音轨":"无格式";
+  return flags.map(k=>k+counts[k]).join(" ");
+}
+
+function reasonHint(reason) {
+  if(/not available in your (country|region)|not made .{0,30}available in your country|所在.{0,8}(国家|國家|地区|地區).{0,8}(无法|無法|不可)|不在您所在.{0,6}(国家|地区)/i.test(reason))return "地区受限";
+  if(/members.only|available to (channel )?members|仅限会员|會員專屬|会员专享/i.test(reason))return "仅限会员";
+  if(/private video|video is private|私人影片|私享视频/i.test(reason))return "私有视频";
+  if(/copyright claim|copyright grounds|版权声明|版權聲明/i.test(reason))return "版权提示";
+  if(/not a bot|confirm you.re human|不是机器人|並非機器人/i.test(reason))return "需真人验证";
+  return "";
+}
+
+function checkPlayer(r,id,origin) {
   mark(id,"phase","权限");
   if (!r || typeof r!=="object") throw fail("播放器响应为空");
   const status=r.playabilityStatus || {};
@@ -307,9 +358,13 @@ function checkPlayer(r,id) {
         "VERIFICATION_REQUIRED" : "LOGIN_REQUIRED");
     if (status.status==="ERROR" && /page needs to be reloaded|try again later/i.test(reason))
       throw fail("视频页面暂时未加载完成");
-    const label=["UNPLAYABLE","AGE_CHECK_REQUIRED","CONTENT_CHECK_REQUIRED","ERROR"].includes(status.status)
+    const label=["UNPLAYABLE","AGE_CHECK_REQUIRED","CONTENT_CHECK_REQUIRED","ERROR","LIVE_STREAM_OFFLINE"].includes(status.status)
       ? status.status : "PLAYBACK_RESTRICTED";
-    throw stopped(label+" 当前视频无法播放");
+    const denial=stopped(label+" 当前视频无法播放");
+    denial.playerStatus=label;
+    denial.playerOrigin=origin;
+    denial.hint=reasonHint(reason);
+    throw denial;
   }
   if (!r.videoDetails || r.videoDetails.videoId!==id) throw stopped("视频 ID 不匹配");
   if (!status.status && !r.videoDetails) throw fail("未收到播放器状态");
@@ -328,7 +383,7 @@ function timeLeft(end,limit) {
 
 async function readPlayer(id,end,muxed) {
   const state=entries.get(id);
-  if(state){delete state.get;delete state.head;delete state.ok;delete state.format;delete state.count;delete state.probing;}
+  if(state)for(const key of Object.keys(state))delete state[key];
   mark(id,"phase","网页");
   const watch=ROOT+"/watch?v="+encodeURIComponent(id);
   const html=await request(watch,null,{
@@ -338,8 +393,10 @@ async function readPlayer(id,end,muxed) {
   if (typeof html!=="string") throw fail("视频页返回格式异常");
   const page=json(html,"ytInitialPlayerResponse");
   if (page) {
-    checkPlayer(page,id);
+    checkPlayer(page,id,"网页");
     if (candidates(page,"standard",muxed).length) return page;
+    mark(id,"pageSummary",pageSummary(page,muxed));
+    mark(id,"pageCount",state && state.count);
   } else {
     if (/id=["']captcha-form["']/i.test(html)) throw accessPrompt(id,"VERIFICATION_REQUIRED");
     if (/consent\.youtube\.com\/save/i.test(html)) throw accessPrompt(id,"CONSENT_REQUIRED");
@@ -352,7 +409,7 @@ async function readPlayer(id,end,muxed) {
     throw fail("未读到视频页播放器信息");
   }
   mark(id,"phase","接口");
-  return checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id);
+  return checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id,"接口");
 }
 
 // Only share in-flight page loads. A transient empty result must never
@@ -576,7 +633,10 @@ function explain(e,d){
   if(httpStatus)return (e.phase||d.phase||"请求")+" "+httpStatus[1];
   if(/AGE_CHECK_REQUIRED/.test(m))return "年龄验证";
   if(/CONTENT_CHECK_REQUIRED/.test(m))return "内容确认";
-  if(/UNPLAYABLE|PLAYBACK_RESTRICTED|ERROR 当前视频/.test(m))return "平台限制";
+  if(e.playerStatus){
+    const status={UNPLAYABLE:"不可播",ERROR:"错误",LIVE_STREAM_OFFLINE:"直播离线",PLAYBACK_RESTRICTED:"状态异常"};
+    return (e.playerOrigin||"播放")+(e.hint||status[e.playerStatus]||"受限");
+  }
   if(/ID 不匹配/.test(m))return "ID 不匹配";
   if(/超时|网络/.test(m))return (d.phase||"请求")+"超时或断网";
   if(/已过期/.test(m))return "地址失效";
@@ -586,7 +646,7 @@ function explain(e,d){
   return (d.phase||"取源")+"失败";
 }
 // MusicFree v1.0.0 displays only one line each for title and artist.
-// Both start with the sample and the outcome, even before a media GET.
+// Show the player result and the page evidence separately when both exist.
 function detail(d){
   const rows=[];
   if(d.get)rows.push("GET "+d.get);
@@ -613,7 +673,12 @@ async function inspect(n,q) {
     return row(hint+(kind?" · "+kind:""),detail(src.trace||d)||(src.streamOnly?"清单可用":"未记录媒体状态"));
   }catch(e){
     rateLimit(e);
-    return row(explain(e,d),detail(d));
+    const result=row(explain(e,d),detail(d));
+    if(d.pageSummary && !d.probing){
+      result.artist=n+" 网页 "+d.pageSummary;
+      result.album=d.pageCount+" 格式";
+    }
+    return result;
   }
 }
 let running=null;
@@ -621,7 +686,7 @@ async function search(query,page,type) {
   const empty={isEnd:true,data:[]};
   const term=String(query||"").replace(/\s+/g,"").toLowerCase();
   if(term==="yt0" && !(page>1) && (!type||type==="music")){
-    return {isEnd:true,data:[{id:"check-only",title:"YTcheck 1.1.0 已加载",artist:"已加载 1.1.0",album:"搜索 yt14 对照"}]};
+    return {isEnd:true,data:[{id:"check-only",title:"YTcheck 1.2.0 已加载",artist:"已加载 1.2.0",album:"搜索 yt14 对照"}]};
   }
   const match=/^yt(all|14|25|36|[1-6])(low)?$/i.exec(term);
   if(!match || page>1 || (type && type!=="music"))return empty;
@@ -644,7 +709,7 @@ async function search(query,page,type) {
   try{return await task;}finally{if(running===task)running=null;}
 }
 module.exports={
-  platform:"YTcheck",author:"Johnson Hu",version:"1.1.0",appVersion:">=1.0.0",
+  platform:"YTcheck",author:"Johnson Hu",version:"1.2.0",appVersion:">=1.0.0",
   description:"搜索 yt14 对照第 1、4 条，ytall 检查六条，yt0 本地自检。结果仅表示预检，点击按应用音质重新取源。",
   cacheControl:"no-store",primaryKey:["id"],supportedSearchType:["music"],
   userVariables:[{key:"allowMuxed",name:"含音轨 MP4 回退",hint:"默认开启，填 false 关闭，视频会增加流量"}],
