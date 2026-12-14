@@ -34,23 +34,38 @@ async function run(){
     const r=await b.search("Big Buck Bunny",1,"music");
     assert(r.data.some(t=>t.id===id));
   });
-  const s=await check("bilibili source",()=>b.getMediaSource({id},"standard"));
-  if(!s)return;
-  async function get(range){
+  async function get(s,range){
     const headers={...s.headers,"Accept-Encoding":"identity"};
     delete headers.Range;
     if(range)headers.Range=range;
-    const r=await axios.get(s.url,{headers,responseType:"arraybuffer",timeout:25000,maxContentLength:20000000});
+    const r=await axios.get(s.url,{headers,responseType:"arraybuffer",timeout:60000,maxContentLength:64000000});
     assert(/^(audio|video)\//i.test(r.headers["content-type"]));
     if(range)assert.equal(r.status,206);
     return r.data;
   }
-  await check("official downloader initial request (no Range)",async()=>decode(await get()));
+  const file=await check("compatible MP4 source",()=>b.getMediaSource({id},"low"));
+  if(file) {
+    const bytes=await check("official downloader initial request (no Range)",async()=>{
+      assert(!file.headers.Range);
+      const full=await get(file);
+      assert.equal(full.length,file.size);
+      assert.equal(full.toString("ascii",4,8),"ftyp");
+      decode(full);
+      return full;
+    });
+    if(bytes) await check("resume and compare suffix",async()=>{
+      const offset=bytes.length-1048576;
+      const tail=await get(file,"bytes="+offset+"-");
+      assert(tail.equals(bytes.subarray(offset)));
+    });
+  }
+  const s=await check("bilibili standard audio",()=>b.getMediaSource({id},"standard"));
+  if(!s)return;
   const bytes=await check("full audio with Range",async()=>{
-    const data=await get("bytes=0-"); decode(data); return data;
+    const data=await get(s,"bytes=0-"); decode(data); return data;
   });
   if(bytes) await check("seek bytes",async()=>{
-    const tail=await get("bytes=524288-528383");
+    const tail=await get(s,"bytes=524288-528383");
     assert(tail.equals(bytes.subarray(524288,528384)));
   });
 }

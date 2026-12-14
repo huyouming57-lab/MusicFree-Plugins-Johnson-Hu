@@ -148,6 +148,8 @@ function firstUsable(pair, probe, client) {
 // MusicFree may retry each quality after an access refusal. A brief per-video
 // cooldown prevents repeating the same request for every quality.
 function rememberBlock(id, error) {
+  const prior=restrictions.get(id);
+  if (prior && prior.error===error && prior.until>Date.now()) return error;
   if (!error.cooldown) error.cooldown=3000;
   if (restrictions.size >= 24) restrictions.delete(restrictions.keys().next().value);
   restrictions.set(id, { error, until: Date.now() + (error.cooldown || 3000) });
@@ -256,6 +258,14 @@ function stopped(message,ms) {
   return e;
 }
 
+// Authentication belongs to YouTube. Keep navigation separate from media URLs.
+function loginRequired(id) {
+  const watchUrl=ROOT+"/watch?v="+id;
+  const error=stopped("LOGIN_REQUIRED 请在 YouTube 官方应用或浏览器打开 "+watchUrl);
+  error.watchUrl=watchUrl;
+  return error;
+}
+
 function checkPlayer(r,id) {
   if (!r || typeof r!=="object") throw fail("播放器响应为空");
   const status=r.playabilityStatus || {};
@@ -263,6 +273,7 @@ function checkPlayer(r,id) {
   if (r.error && [401,403,429].includes(Number(r.error.code)))
     throw stopped("HTTP "+r.error.code,Number(r.error.code)===429?60000:10000);
   if (status.status && status.status!=="OK") {
+    if (status.status==="LOGIN_REQUIRED") throw loginRequired(id);
     if (status.status==="ERROR" && /page needs to be reloaded|try again later/i.test(reason))
       throw fail("视频页面暂时未加载完成");
     throw stopped(status.status+" "+(reason||"当前视频无法播放"));
@@ -290,7 +301,7 @@ async function readPlayer(id,end,muxed) {
     checkPlayer(page,id);
     if (candidates(page,"standard",muxed).length) return page;
   } else if (/accounts\.google\.com\/ServiceLogin|consent\.youtube\.com\/save|id="captcha-form"/i.test(html)) {
-    throw stopped("LOGIN_REQUIRED 需要在 YouTube 完成登录或确认");
+    throw loginRequired(id);
   }
   const config=webConfig(html);
   if (!config) {
@@ -307,7 +318,15 @@ function player(id,end,muxed) {
   const block=restrictions.get(id);
   if (block && block.until>Date.now()) throw block.error;
   restrictions.delete(id);
-  return shared("player:"+id+":"+muxed,0,()=>readPlayer(id,end,muxed));
+  return shared("player:"+id+":"+muxed,0,async()=>{
+    try {
+      return await readPlayer(id,end,muxed);
+    } catch (e) {
+      // Imports and direct-ID searches call player without getMediaSource.
+      if (e.cooldown) throw rememberBlock(id,e);
+      throw e;
+    }
+  });
 }
 
 function mediaHeaders(id) {
@@ -862,8 +881,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "Youtube",
+  description: "如提示 LOGIN_REQUIRED，请在歌曲更多菜单点 ID 复制，到 [YouTube 官网](https://www.youtube.com/) 打开原视频。登录仅在 YouTube 生效，不会授权插件下载。请勿在插件中填写密码或 Cookie。",
   author: "Johnson Hu",
-  version: "4.1.0",
+  version: "4.1.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

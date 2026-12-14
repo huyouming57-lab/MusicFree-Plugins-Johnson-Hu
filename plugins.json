@@ -3,13 +3,13 @@
   "plugins": [
     {
       "name": "bilibili",
-      "version": "4.1.0",
+      "version": "4.1.1",
       "author": "Johnson Hu",
       "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js"
     },
     {
       "name": "Youtube",
-      "version": "4.1.0",
+      "version": "4.1.1",
       "author": "Johnson Hu",
       "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/Youtube.js"
     },

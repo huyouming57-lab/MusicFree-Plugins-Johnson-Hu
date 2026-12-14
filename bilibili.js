@@ -451,10 +451,11 @@ async function getMediaSource(item, quality) {
   const prior = blocked.get(key);
   if (prior && prior.until > Date.now()) throw prior.error;
   const end = Date.now() + 9000;
-  return shared("resolve:"+key+":"+quality,0,async () => {
+  const useMp4 = (quality || "standard")===mp4Quality();
+  return shared("resolve:"+key+":"+quality+":"+useMp4,0,async () => {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await resolveAudio(item, quality, end);
+        return await resolveAudio(item, quality, end, useMp4);
       } catch (e) {
         const status = e.response && e.response.status;
         const denied = e.cooldown ? e : accessError(status,e.response && e.response.headers);
@@ -471,10 +472,94 @@ async function getMediaSource(item, quality) {
   });
 }
 
-async function resolveAudio(item, quality, end) {
+// The v1.0.0 host calls the same method for streaming and downloads.
+// Reserve one selectable quality for a progressive file. No Range on the
+// returned source, and no global switch to video for normal playback.
+function mp4Quality() {
+  const values = typeof env !== "undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
+  return String(values.mp4Quality || "low").trim().toLowerCase();
+}
+
+function trustedMedia(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol!=="https:" || u.username || u.password || u.port ||
+        !/(^|\.)(bilivideo\.(com|cn)|biliapi\.net|akamaized\.net|bilibili\.com)$/i.test(u.hostname) ||
+        /\.(m3u8|mpd)$/i.test(u.pathname)) return false;
+    const expires = u.searchParams.get("deadline");
+    return !expires || Number(expires)*1000 > Date.now()+30000;
+  } catch (_) { return false; }
+}
+
+// Walk ISO-BMFF box boundaries, skipping the video sample tables and mdat.
+// Only accept a real audio handler at moov/trak/mdia/hdlr.
+async function hasAudioTrack(url, headers, size, end) {
+  let start = -1, view, reads = 0;
+  async function word(at) {
+    if (!view || at<start || at+4>start+view.byteLength) {
+      if (++reads>5) throw new Error("MP4 索引超出预检限制");
+      const last = Math.min(at+8191,size-1);
+      const r = await axios.get(url,{
+        headers:Object.assign({},headers,{Range:"bytes="+at+"-"+last,"Accept-Encoding":"identity"}),
+        timeout:remaining(end,1700),responseType:"arraybuffer",maxContentLength:8192
+      });
+      if (r.status!==206 || r.headers["content-range"]!=="bytes "+at+"-"+last+"/"+size ||
+          !r.data || r.data.byteLength!==last-at+1) throw new Error("MP4 分段不完整");
+      start=at;
+      view=ArrayBuffer.isView(r.data)
+        ? new DataView(r.data.buffer,r.data.byteOffset,r.data.byteLength) : new DataView(r.data);
+    }
+    return view.getUint32(at-start);
+  }
+  const path = [0x6d6f6f76,0x7472616b,0x6d646961,0x68646c72];
+  let boxes=0;
+  async function walk(at,limit,depth) {
+    while (at+8<=limit && ++boxes<=128) {
+      const length=await word(at);
+      if (length<8 || at+length>limit) return false;
+      if (await word(at+4)===path[depth]) {
+        if (depth===3) return length>=20 && await word(at+16)===0x736f756e;
+        if (await walk(at+8,at+length,depth+1)) return true;
+      }
+      at+=length;
+    }
+    return false;
+  }
+  return await word(4)===0x66747970 && walk(0,size,0);
+}
+
+async function progressive(params,cid,headers,end) {
+  const args=Object.assign({},params,{cid,fnval:1,qn:16});
+  const result=data(await get("/x/player/playurl",args,undefined,end),"兼容下载");
+  const parts=result.durl;
+  if ((result.cid && String(result.cid)!==String(cid)) || result.format!=="mp4" ||
+      !Array.isArray(parts) || parts.length!==1 || !parts[0] || result.is_drm)
+    throw new Error("Bilibili：没有单文件 MP4，不能只保存第一段");
+  const part=parts[0], size=Number(part.size);
+  if (!Number.isSafeInteger(size) || size<32 ||
+      (result.timelength && Math.abs(Number(part.length)-Number(result.timelength))>2000))
+    throw new Error("Bilibili：文件长度不符");
+  const urls=audioUrls({baseUrl:part.url,backup_url:part.backup_url}).filter(trustedMedia);
+  for (const url of urls.slice(0,2)) {
+    try {
+      const head=await axios.head(url,{headers,timeout:remaining(end,1800)});
+      if (head.status!==200 || Number(head.headers["content-length"])!==size ||
+          !/^(?:video\/mp4|audio\/mp4|application\/(?:mp4|octet-stream))\b/i.test(head.headers["content-type"]||"")) continue;
+      if (await hasAudioTrack(url,headers,size,end)) return {url,headers,size,maxAge:0};
+    } catch (e) {
+      if (e.response && [401,403,412,429].includes(e.response.status)) throw e;
+    }
+  }
+  throw new Error("Bilibili：无法验证完整 MP4 音轨或续传能力");
+}
+
+async function resolveAudio(item, quality, end, useMp4) {
   const params = videoParams(item);
   const cid = await partId(item,end);
   if (!cid) throw new Error("Bilibili：没有分 P 编号");
+  const playbackHeaders = {"User-Agent":headers["user-agent"],
+    Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
+  if (useMp4) return progressive(params,cid,playbackHeaders,end);
   const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
   const metaKey = "play:"+JSON.stringify(args);
   const result = await shared(metaKey,15000,async () => {
@@ -490,8 +575,6 @@ async function resolveAudio(item, quality, end) {
   const tracks = result.dash && result.dash.audio;
   const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && audioUrls(a).length)
     .sort((a,b)=> Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
-  const playbackHeaders = {"User-Agent":headers["user-agent"],
-    Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
   let denied;
   async function probe(url,token) {
     try {
@@ -515,11 +598,7 @@ async function resolveAudio(item, quality, end) {
   for (const track of audio) {
     // Prefer the first-party CDN. Some mirrors accept a 512-byte probe
     // but reject open-ended requests. Do not select solely on mirror latency.
-    const urls = audioUrls(track).filter(u=>{
-      if (!/^https:\/\/(?:[a-z0-9-]+\.)*(?:bilivideo\.(?:com|cn)|biliapi\.net|akamaized\.net|bilibili\.com)\//i.test(u) || /\.(m3u8|mpd)(?:\?|$)/i.test(u)) return false;
-      const expires=Number((u.match(/[?&]deadline=(\d+)/)||[])[1]);
-      return !expires || expires*1000>Date.now()+30000;
-    });
+    const urls = audioUrls(track).filter(trustedMedia);
     const native = urls.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.)*bilivideo\.com\//i.test(u));
     const other = urls.filter(u=>!native.includes(u));
     // The app removes Range before its initial download. Prefer a mirror
@@ -1137,13 +1216,15 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
+    {key:"mp4Quality",name:"兼容下载音质（含视频，较耗流量）",hint:"默认 low。播放和下载共用。可填 standard、high、super 或 off 关闭"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
     {key:"offsetMs",name:"歌词延后毫秒数",hint:"例如 500 或 -500"}
   ],
   getLyric: autoLyric,
   platform: "bilibili",
+  description: "下载兼容模式：将 MusicFree 下载音质设为低音质，播放音质保持标准。低音质会传输带视频的 MP4，体积较大。插件变量 mp4Quality 填 off 恢复全部纯音频。",
   author: "Johnson Hu",
-  version: "4.1.0",
+  version: "4.1.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/preview-410/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

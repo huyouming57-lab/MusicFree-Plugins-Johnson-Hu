@@ -75,7 +75,9 @@ async function readMedia(src) {
   await stage("search-results",async()=>{
     const r=await plugin.search("Big Buck Bunny 60fps 4K Blender",1,"music");
     check(r.data.length>0,"EMPTY_SEARCH");
-    log("target-in-search",r.data.some(x=>x.id===id)?"FOUND":"NOT_IN_PAGE",Date.now()-started);
+    const found=r.data.some(x=>x.id===id);
+    log("target-in-search",found?"FOUND":"NOT_IN_PAGE",Date.now()-started);
+    check(found,"TARGET_NOT_FOUND");
   });
   const src=await stage("resolve",()=>plugin.getMediaSource({id},"standard"));
   if(src) await stage("audio-decode",()=>readMedia(src));
