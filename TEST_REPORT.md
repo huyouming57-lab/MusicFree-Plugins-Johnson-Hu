@@ -1,6 +1,43 @@
-# MusicFree Android v1.0.0 · 预览版验证
+# MusicFree Android v1.0.0 · 4.2.0 验证报告
 
-2026-12-14 · **尚未完成正式版验收**。对应 [Issue #1](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/1)。
+2026-12-14 · bilibili 4.2.0、Youtube 4.2.0、LRCLIB 3.1.0 · Johnson Hu
+
+**部分通过。** B 站样本的高档下载已经取得更高码率的完整音轨。YouTube 访客请求在验证阶段停止。尚未完成官方 APK 真机、断网重启或大规模真实曲库验收。[Issue #3](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/3) 继续跟踪。
+
+[上版基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9) · [本次插件源码](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/bad95759883acb9576fd138a0557de49efe09326) · [独立验证任务](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49307872618) · [订阅、单装、导入页与回滚](README.md)
+
+## 公开样本实测
+
+测试端为 Linux 云环境和 GitHub 托管 Ubuntu，均以访客身份运行。样本为 Blender Foundation 的 Big Buck Bunny。仅使用公开 ID。下表 B 站耗时来自 [GitHub 作业](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49307872618/job/151717126261)，每行一次，标准播放另列。下载计时包含完整 GET，不含取源、续传和解码。
+
+| BV1Jy1UziEvn 第一分 P | qn 请求及返回 | 封装 | FFprobe AAC 双声道 | 字节 | 取源 | 整体 GET |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 低档 | 16 → 16 | mp4 | 64,000 bps | 29,794,370 | 903 ms | 15,696 ms |
+| 高档兼容 | 64 → 64 | mp4720 | 185,042 bps | 87,852,504 | 2,317 ms | 5,109 ms |
+
+- 两个兼容档分别通过原版无 Range 首请求、长度校验、末尾 1 MiB 的 206 续传和逐字节比对，FFmpeg 严格解码 634.624 秒。额外流量约 2.95 倍。云环境又两次验证高档，下载分别为 159,921 和 43,602 ms。网络波动明显，不据此判断高档更快。
+- 标准播放仍为纯音频，带 Range 完整解码并核对拖动分段。GitHub 取源 668 ms。云环境 FFprobe 实测 AAC 87,053 bps，8,471,917 字节。接口音频带宽估计为 106,776 bps。带宽含开销。此结果只证明可读音频，不证明原版无 Range 下载可用。完整文件能力检查仍曾返回 567。
+- 云端候选对照中，样本一 qn 32 返回 16，80 返回 64。第二个样本 BV144411v7qb 第一分 P 请求 16、32、64、80 均返回 qn 80，大小相同。插件读到 AAC 160,024 bps、六声道、约 634.2 秒、244,604,252 字节。只做有界索引检查，未下载整段。预检工具直接读取 BV 成功，另一次视频详情请求出现 412，链接导入仍可能受限。
+- [YouTube 作业](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49307872618/job/151717126575) 使用 aqz-KE-bpKQ。搜索命中用时 632 ms，播放页 HTTP 200 用时 644 ms，取源在 647 ms 报 VERIFICATION_REQUIRED。没有媒体字节，解码和下载均受阻。整次工作流保留失败状态。未尝试获取个人登录数据。云端浏览器也未连通登录页。官方应用外部登录和内播是独立的验证项。
+- LRCLIB 在线搜索并读取 Adele 的 Hello 同步歌词成功，476 ms。没有人工逐行标注集，无法验证真实匹配率或时间误差中位数。
+
+## 对照与回归
+
+| 验收项 | 结论与边界 |
+| --- | --- |
+| 旧版对照 | 新增的 B 站下载与 YouTube 清单测试分别在 4.1.1 复现 4 项失败。新插件通过。官方解析器文件经 SHA-256 校验。独立验证分支 Node 测试 45/45，追加导入页与错误文件测试后本地 48/48，原 test.cjs 也通过。 |
+| 仅清单 | 用官方 v1.0.0 下载取源代码模拟四档。4.1.1 共 8 次联网，4.2.0 共 2 次，都是不可下载。两秒内只共享已验证且无可用直链候选的清单。过期、探测失败或有直链候选的结果不会被拿来替代其他档。可选补丁将调用次数从 4 降至 1，网络请求仍为 2。另有直链时两种宿主均能继续回退。 |
+| 延迟 | HLS 四档下载失败的模拟耗时，每组 10 次冷启动，中位数和最近秩 P95。每请求延迟 5 ms 时，旧 44.5/50 ms，新 11/14 ms。每请求延迟 80 ms 时，旧 645.5/659 ms，新 161/175 ms。各组均为 10/10 正确拒绝，下载成功 0/10。未测真机首帧、首字节或热启动分位数。 |
+| 搜索与身份 | 两平台各 100 个中英日韩模拟查询，各 100/100 首位与前三位命中，0/800 重复。另测分 P、跨页、历史 ID 与冲突。缺少各 100 首独立人工标注的在线样本，无法外推真实命中率。 |
+| 旧歌单与歌词 | 用 v1.0.0 的 JS 沙箱编译逻辑在 Node 中加载两版和回滚版，原生依赖用替身。只在本地校验历史标识、顺序及已有歌词关联。模拟测试覆盖同名歌曲、版本、纯文本、手动绑定、关闭自动取词、时间偏移、前后跳转。没有在真机写回或迁移曲库。 |
+| 导入与回滚 | Node 运行导入页脚本，校验 5 个复制目标、3 个独立文件、4 个有效和 5 个无效 YouTube 输入。未做实体手机剪贴板、自动覆盖安装与卸载验证。 |
+| 原生下载 | 官方下载器不校验资源版本。可选补丁仅在强 ETag、原地址、长度和偏移均可信时续传。三个补丁均通过 git apply --check，另编译并运行了抽出的 Kotlin 续传判定逻辑。未构建 APK。未在手机上验证中断重下及断网重启。 |
+
+### 复测 4.2.0
+
+按下方「复现」安装依赖和运行回归。可运行 `node tools/site.cjs ../dist` 和 `MUSICFREE_PAGE=../dist/index.html node --test tests/release.test.cjs` 检查独立安装包。用 `node tools/audio-info.cjs BV1Jy1UziEvn high` 预检高档。在官方 APK 中另测按原订阅升级、同曲不同音质、播放暂停与前后拖动。下载完成后重启并断网，核对开头、中段和尾声，再按 README 回滚验证。每周 Actions 各自记录平台结果，单次失败不代表所有用户均失败。
+
+---
 
 ## 4.1.1 对照验证
 

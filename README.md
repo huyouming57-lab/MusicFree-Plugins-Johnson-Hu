@@ -2,31 +2,54 @@
 
 适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 主分支订阅 · 4.1.1 / 3.1.0
+## 主分支订阅 · 4.2.0 / 3.1.0
 
-**更新会替换同名插件。请先备份歌单。** B 站兼容下载已完成网络测试，YouTube 仍受登录限制。Android 真机尚未验收。
-
-**B 站**　进入「设置」→「下载」→「下载音质」选「低音质」。播放音质保持「标准」。这是全局下载设置，会影响其他平台。插件无法直接区分播放和下载，默认将低音质档用于兼容 MP4，选该档播放也会下载视频数据。兼容文件保留视频轨，可能显示为 m4a，体积较大。想保留低音质纯音频可将插件变量 mp4Quality 设为 off，或指定 standard、high、super 中的另一档用于 MP4。若平台不提供单文件或拒绝访问，兼容档仍可能失败。
-
-**YouTube**　登录仅由官方应用或浏览器处理。原版 MusicFree 可在歌曲更多菜单点 ID 复制，然后在 YouTube 打开原视频。有源码构建条件的用户可应用[可选跳转补丁](MusicFree-v1.0.0-youtube-open.patch)，为具有标准 ID 的 Youtube 歌曲增加外部播放菜单。补丁需重新构建，不随插件安装。该入口不授予 MusicFree 音频下载权限。
-
-复制这一整行，在「插件管理」选择「添加插件」→「从网络地址安装」。持续更新可在「订阅源管理」添加地址并同步。
+**先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。
 
 ```text
 https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins.json
 ```
 
-| 单项导入 | 版本 | 主要改动 |
+| 单独安装 | 版本 | 本次变化 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.1.1 | BV、AV、分 P、兼容 MP4 下载 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.1.1 | 视频身份校验、跨页去重、访问限制处理 |
-| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 歌名与歌手联合检索、同步词和普通歌词 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.2.0 | 低档兼容下载，另可选高码率 MP4 和体积上限 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.2.0 | 合并仅清单请求，区分登录、验证与同意页。公开测试机仍受限 |
+| [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 保持原版，支持自动取词、手动关联和时间偏移 |
 
-**恢复旧版**　停用相关订阅，备份后从[固定基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/34ad62a38650a9891be5aad8592d832994c72a5b)下载三个 JS，通过本地文件安装覆盖。仅同步订阅可能跳过较低版本。避免同时订阅两个通道。
+[手机导入页](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site) 沿用原有访问权限。无法打开时可直接使用上面的公开地址，或下载仓库中的 JS 在本地安装。平台名、原始 ID 与分 P 保持不变。其他平台仍需对应插件。
 
-**维护**　歌词解析与简繁数据改 LRCLIB，排序与自动取词改 Youtube，然后运行 `node tools/sync.cjs` 同步独立安装文件。用 `node tools/preview.cjs ../staging` 在单独目录生成预览版。静态导入页部署时把预览版三个 JS 与 docs/index.html 放在同一目录。
+### B 站怎么选
 
-GitHub Raw 无法访问时，可从仓库下载三个 JS 文件，逐个选「从本地文件安装」。安装前请备份。保留原平台名和歌曲 ID，不会重写已有歌单。其他平台的歌曲仍需对应插件。
+| 想要的结果 | bilibili 插件变量 `mp4Quality` | MusicFree 下载音质 | 播放音质 |
+| --- | --- | --- | --- |
+| 保留原来可用的低档 | 留空或 `low` | 低 | 标准 |
+| 试用更高码率，推荐 Wi-Fi | `high` | 高 | 标准 |
+| 尝试平台最高可用候选 | `super` | 超高 | 标准 |
+| 标准档也走兼容路径 | `standard` | 标准 | 标准播放可能包含视频 |
+| 仅纯音频 | `off` | 任意，原版可能返回 567 | 任意 |
+
+在插件管理里改变量，再到「设置」→「下载」调整全局下载音质。**改档后新建任务**，旧任务可能记住原档。标准播放默认是纯音频。官方 v1.0.0 对播放与下载调用同一接口，选中兼容档播放也可能传输视频。除 `off` 外均保留低档兼容路径。下载音质全局生效，其他平台也会受影响。
+
+- 首选符合要求的完整纯音频候选。兼容低档沿用已验证的单文件 MP4 路径。标准、高档请求 qn 64，最高档请求 qn 80。qn 是视频清晰度参数。平台可能给出同一文件、降档或不提供完整媒体。
+- 样本一由 64 kbps、29.8 MB 升至 185 kbps、87.9 MB，约 2.95 倍流量。文件可能显示为 m4a 但保留视频轨。可把 `maxMp4MB` 填为 `100`，让插件拒绝超过 100 MB 的兼容 MP4。留空不限。此设置不限制纯音频或应用自动换档。
+- 插件用音轨平均码率粗分档。低于 96 kbps 为低，96 起为标准，160 起为高，256 起为超高。未知码率保守标为低，DASH 使用平台音频带宽估计。多声道的总音频码率不代表每声道质量。应用可能继续尝试其他档，插件无法在原版中弹出逐曲确认。
+- 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后执行 `node tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
+
+### YouTube 登录与下载
+
+公开可播放内容优先选纯音频。没有可用纯音频时可使用含声音的 MP4，将 `allowMuxed` 填为 `false` 即可关闭该回退。只有 HLS 或 DASH 清单时，原版不能下载。直链仍需经过完整请求验证。
+
+出现登录或验证提示，打开歌曲更多菜单，复制视频 ID，粘贴到[导入页的 YouTube 入口](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site/#youtube)，或在官方应用直接打开原视频。验证由 YouTube 处理。外部登录不会同步至插件或 GitHub 测试机。请勿提供账号、密码、验证码或 Cookie。**公开样本本次遇到身份验证，应用内播放和下载尚未通过在线验证。**
+
+### 回滚与可选补丁
+
+暂停订阅同步，备份后从[固定基线 4.1.1](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
+
+[下载首请求及拖动](MusicFree-v1.0.0-download.patch) · [安全续传与仅清单提前结束](MusicFree-v1.0.0-safe-resume.patch) · [打开 YouTube 原视频](MusicFree-v1.0.0-youtube-open.patch)
+
+三个补丁都适用于官方 v1.0.0 源码，可单选。以原项目 AGPL-3.0 许可提供。安装 JS 不会应用这些补丁。安全续传补丁只对同次任务、未变地址和强 ETag 尝试断点续传，缺少校验依据时从头重下。若响应不一致，停止写入，需重新发起任务。对旧插件保留逐档回退。补丁未构建签名 APK，安装自签名包前须考虑签名冲突和数据备份。原版更改音质或资源后建议取消未完成的任务，再从头下载。
+
+**维护**　歌词解析和简繁数据改 LRCLIB，排序与自动取词改 Youtube。运行 `node tools/sync.cjs` 同步独立安装文件。用 `node tools/site.cjs ../dist` 构建手机导入页。发布测试分支时用 `node tools/preview.cjs ../staging 分支名`，预览通道需单独上传。回归和每周联网检查见 [AGENTS.md](AGENTS.md) 和 [Actions](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions)。
 
 ## 选版本与校时
 

@@ -23,7 +23,7 @@
 + * 仅在本次任务的强 ETag 和总长度匹配时才续传。跨进程重启或没有校验信息时从头重下。
   */
  object DownloadEngine {
- 
+
 @@ -189,6 +189,7 @@
          @Volatile var call: Call? = null
          @Volatile var downloaded = 0L
@@ -43,7 +43,7 @@
 @@ -468,19 +470,32 @@
          }
      }
- 
+
 +    // Keep only a strong validator in memory, never persist a signed URL.
 +    private fun strongTag(tag: String?): String? =
 +        tag?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' &&
@@ -56,14 +56,14 @@
          val partFile = attempt.partFile
          try {
              if (attempt.phase.get() !== Phase.Active) return // 入队后、启动前已被取消
- 
+
              File(attempt.destDir).mkdirs()
 -            val startOffset = if (partFile.exists()) partFile.length() else 0L
 +            val localSize = if (partFile.exists()) partFile.length() else 0L
 +            val tag = attempt.validator
 +            val startOffset = resumeAt(localSize, attempt.total, tag)
              attempt.downloaded = startOffset
- 
+
              val builder = Request.Builder().url(attempt.url)
              attempt.headers.forEach { (k, v) -> builder.header(k, v) }
              builder.header("Accept-Encoding", "identity") // 防压缩导致传输字节与 offset 不一致
@@ -72,11 +72,11 @@
 +            if (startOffset > 0 && tag != null) {
 +                builder.header("Range", "bytes=$startOffset-").header("If-Range", tag)
 +            }
- 
+
              val call = client.newCall(builder.build())
              attempt.call = call
 @@ -491,20 +506,8 @@
- 
+
              call.execute().use { response ->
                  if (attempt.phase.get() !== Phase.Active) return
 -                // 暂停恰好撞上传输完成时，resume 的尾部 Range 可能收到 416；仅当声明的完整长度等于本地 `.part` 长度时发布
