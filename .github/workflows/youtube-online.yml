@@ -1,0 +1,24 @@
+name: YouTube 3.1.2 online check
+on:
+  push:
+    branches: [check-youtube-312]
+    paths: ['.github/workflows/youtube-online.yml']
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare MusicFree test dependencies
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund axios@1.21.1
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y --no-install-recommends ffmpeg
+          fi
+      - name: Check public search, source and one second of audio
+        run: node youtube-online.cjs
