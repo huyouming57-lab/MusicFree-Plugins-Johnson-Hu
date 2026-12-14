@@ -1,7 +1,7 @@
 name: MusicFree
 on:
   push:
-    branches: [main, feature/musicfree-issue-1]
+    branches: [main, feature/musicfree-issue-1, verify-420]
   pull_request:
   workflow_dispatch:
   schedule:
