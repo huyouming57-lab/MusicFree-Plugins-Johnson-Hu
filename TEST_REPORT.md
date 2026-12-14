@@ -2,13 +2,30 @@
 
 2026-12-14 · **尚未完成正式版验收**。对应 [Issue #1](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/1)。
 
+## 4.1.1 对照验证
+
+[实现 f0e8e80](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/commit/f0e8e80c0e34537697614626ca04030056ff325d) · [预览包 31d2bcb](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/commit/31d2bcb36c09f7e10ae001f971ee61af13da0f64) · [GitHub 验证日志](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49293614118)
+
+使用相同公开样本、同一云网络与访客状态对照。没有访问私人歌单。以下数据无法反推其他设备、视频或日期的历史网络结果。
+
+| 样本 | 旧版本 | 4.1.0 | 4.1.1 |
+| --- | --- | --- | --- |
+| B 站 BV1Jy1UziEvn | 2.0.0 以 HEAD 选源，两个节点分别返回 567 和 403。存在独立音轨时不会请求整段 MP4。 | 字节预检 206，去掉 Range 后 567。 | 低音质档请求单文件 MP4，标准档保留音频。模拟原版首请求取得 29,794,370 字节，FFmpeg 解码 AAC 634.62 秒，续传末尾 1 MiB 与全文件一致。标准音频 8,471,917 字节，时长相同。 |
+| YouTube aqz-KE-bpKQ | 0.2.2 直接请求播放器，云端 403。 | 网页请求云端 403，GitHub 搜索命中后播放器要求登录。 | GitHub 搜索命中，播放器仍要求登录。未取得媒体，不能声明内播或下载成功。 |
+
+**关键约束**　纯音频响应能通过分段探测，并不保证能下载。2.0.0 仅在没有独立音轨时使用 durl。4.1.1 主动请求单文件，并排除缺音轨、截断或多段结果。原版应用按容器头识别文件，扩展名不证明文件已去掉视频。YouTube 旧版使用访客请求，未提供登录能力。官方 App 会话与 GitHub 测试机隔离，MusicFree 的插件 Cookie 管理接口为空实现。外部播放链接只用于跳转。
+
+**回归证据**　下载测试在 3.1.2 和 4.1.0 上均有两项失败，登录跨入口测试在 3.1.3 和 4.1.0 上也均有两项失败。4.1.1 两个安装通道通过原测试脚本和全部 33 项 Node 测试。插件包与 GitHub Raw 逐字节一致。导入页验证 4 个尺寸、5 个复制入口、3 个下载文件、3 个合法和 4 个错误的 YouTube 输入。Android 跳转补丁只验证了 git apply --check，尚未构建 APK 或完成真机测试。
+
+## 4.1.0 基线
+
 | 版本 | 提交 |
 | --- | --- |
 | 旧版 | [34ad62a](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/commit/34ad62a38650a9891be5aad8592d832994c72a5b) |
 | 受测实现 | [5d807ea](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/commit/5d807eab2d2c66b42a36a3f8258128e23d2a09bc) |
 | 独立预览包 | [5a0923a](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/commit/5a0923ac42d8bbbaae1ebc0953a95cb5da3f19d9) 只修改订阅名称与更新地址 |
 
-## 实际结果
+## 4.1.0 历史结果
 
 [GitHub Actions 运行记录](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49290985056) 中 regression 通过，live 失败。云端 Linux 和 GitHub 托管 Ubuntu 都使用访客网络，未使用个人凭据。
 
