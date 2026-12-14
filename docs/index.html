@@ -37,20 +37,20 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
 <div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
-<h1>音乐插件 4.2.0</h1>
+<h1>音乐插件 4.2.1</h1>
 <p>从原订阅更新 bilibili 和 Youtube。LRCLIB 保持 3.1.0，升级前请备份歌单。</p>
 <button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
 <h2>播放与下载</h2>
 <section id="playback">
-<h3>B 站下载设置</h3>
-<p>播放音质保持标准。在「设置」的「下载」中选择下载音质。该设置对所有平台生效，改档后请新建下载任务。</p>
+<h3>在 App 里直接选音质</h3>
+<p>同步订阅后，确认 bilibili 和 Youtube 都是 4.2.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
-<div><strong>低档兼容</strong><p>下载音质选「低」，插件变量保持默认。实测样本为 64 kbps，约 30 MB。</p></div>
-<div><strong>高档下载</strong><p>在 bilibili 插件变量中将 <code>mp4Quality</code> 填为 <code>high</code>，下载音质也选「高」。同一样本为 185 kbps，约 88 MB。</p></div>
+<div><strong>B 站四档兼容</strong><p>低、标准、高、超高均默认尝试完整文件，无需另外填变量。视频只提供同一档时，选超高也可能得到高档音轨。</p></div>
+<div><strong>单独设置 YouTube</strong><p>优先所选音质。若仍只有低档可用，可将 Youtube 的 <code>preferLow</code> 填为 <code>true</code>。这会同时影响该插件的播放和下载，B 站保持原档。</p></div>
 </div>
-<p class="notice">兼容 MP4 可能包含视频。将 <code>maxMp4MB</code> 填为 <code>100</code> 可排除大于 100 MB 的 MP4，填 <code>mp4Quality = off</code> 可关闭兼容模式。实际音质和体积随视频而变。</p>
+<p class="notice">播放和下载可能包含视频。实测同一 B 站样本的低档约 30 MB，另外三档各约 88 MB。用 <code>maxMp4MB</code> 限制 B 站兼容 MP4 大小。要关闭视频回退，分别设置 B 站 <code>mp4Quality</code> 为 <code>off</code> 和 Youtube <code>allowMuxed</code> 为 <code>false</code>，可下载的文件可能减少。</p>
 <h3 id="youtube">在 YouTube 打开原视频</h3>
 <p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，外部登录不会授权 MusicFree 播放或下载。这里仅在本地识别链接。</p>
 <label for="video">视频 ID 或 YouTube 链接</label>
@@ -60,9 +60,9 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h2>安装与验证</h2>
 <section id="install">
 <details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。已订阅主分支的用户直接同步即可。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
+<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。已订阅主分支的用户直接同步即可。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/0ffd25d37ab8577410021f013cd0a17cb93ff451">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
 <button id="stable">复制主分支订阅地址</button></details>
-<details><summary>哪些功能已经验证？</summary><p>2026-12-14 · B 站样本的低档和高档均通过完整下载、整段音轨解码与续传比对。YouTube 搜索命中后要求身份验证，暂未验证应用内播放和下载。LRCLIB 返回了同步歌词。尚未完成 Android 真机断网重播。</p>
+<details><summary>哪些功能已经验证？</summary><p>2026-12-14 · B 站公开样本四档均通过完整下载、整段音轨解码与续传比对。YouTube 四档已通过模拟测试，公开测试机此前遇到身份验证，实际下载仍需在设备上确认。LRCLIB 返回了同步歌词。尚未完成 Android 真机断网重播。</p>
 <p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
 <details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
 </section>
@@ -105,8 +105,8 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.2.0","低档兼容下载，可选高档音轨和文件上限","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.2.0","登录受限时，可用下方入口在 YouTube 打开","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["bilibili","4.2.1","四档默认尝试完整下载，可限制 MP4 大小","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.2.1","优先所选音质，可单独设置低档回退","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
 ];
 for(const [name,version,note,bg,color,icon] of rows){
