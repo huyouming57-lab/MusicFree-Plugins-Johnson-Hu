@@ -7,7 +7,7 @@ const plugin = require("./Youtube.js");
 const {fullFile}=require("./tests/full-file.cjs");
 const id="aqz-KE-bpKQ";
 const started=Date.now();
-let failed=false;
+let failed=false,blocked=false;
 function log(phase,status,ms) {
   console.log(phase, status, ms+"ms");
 }
@@ -40,7 +40,12 @@ http.interceptors.response.use(r=>{observe(r.config,r);return r;},e=>{if(e.confi
 async function stage(phase,task) {
   const t=Date.now();
   try { const r=await task();log(phase,"PASS",Date.now()-t);return r; }
-  catch(e) {failed=true;log(phase,classify(e),Date.now()-t);}
+  catch(e) {
+    failed=true;
+    const label=classify(e);
+    if(e.cooldown || /^(?:HTTP_)?(?:401|403|429)$|REQUIRED|RESTRICTED|SIGN_IN_PAGE/.test(label)) blocked=true;
+    log(phase,label,Date.now()-t);
+  }
 }
 async function readMedia(src) {
   let url=src.url;
@@ -83,17 +88,25 @@ async function readMedia(src) {
     log("target-in-search",found?"FOUND":"NOT_IN_PAGE",Date.now()-started);
     check(found,"TARGET_NOT_FOUND");
   });
-  const src=await stage("resolve",()=>plugin.getMediaSource({id},"standard"));
-  if(src) {
-    await stage("audio-decode",()=>readMedia(src));
+  for(const q of ["standard","high","super","low"]) {
+    if(blocked) {
+      log(q,"BLOCKED",Date.now()-started);
+      continue;
+    }
+    const src=await stage("resolve-"+q,()=>plugin.getMediaSource({id},q));
+    if(!src) {
+      failed=true;
+      log("audio-decode-"+q,"BLOCKED_NO_SOURCE",Date.now()-started);
+      log("download-"+q,"BLOCKED_NO_SOURCE",Date.now()-started);
+      continue;
+    }
+    await stage("audio-decode-"+q,()=>readMedia(src));
     if(src.streamOnly || /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(src.url)) {
       failed=true;
-      log("download","STREAM_ONLY",Date.now()-started);
-    } else await stage("download-resume-decode",()=>fullFile(http,src,635));
-  } else {
-    failed=true;
-    log("audio-decode","BLOCKED_NO_SOURCE",Date.now()-started);
-    log("download","BLOCKED_NO_SOURCE",Date.now()-started);
+      log("download-"+q,"STREAM_ONLY",Date.now()-started);
+    } else if(!blocked) {
+      await stage("download-resume-decode-"+q,()=>fullFile(http,src,635));
+    }
   }
   process.exitCode=failed?1:0;
 })().catch(()=>{log("test","UNEXPECTED_FAILURE",Date.now()-started);process.exitCode=1;});

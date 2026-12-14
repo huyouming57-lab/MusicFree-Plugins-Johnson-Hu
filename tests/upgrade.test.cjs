@@ -24,7 +24,7 @@ test("legacy BV + numeric part, AV and page fields preserve exact identity",asyn
     if(u.endsWith("/pagelist"))return response([{cid:21},{cid:22}]);
     if(u.endsWith("/playurl")){parts.push(c.params.cid);return audio("track");}
     return media;
-  });
+  },{mp4Quality:"off"});
   const old=Object.freeze({id:"22",bvid:id});
   await b.getMediaSource(old);
   await b.getMediaSource({id:"av43",p:2});
@@ -36,7 +36,7 @@ test("legacy BV + numeric part, AV and page fields preserve exact identity",asyn
 });
 test("expired Bilibili metadata refreshes once and returns a fresh full range",async()=>{
   let n=0;
-  const b=plugin("bilibili",async u=>u.endsWith("/playurl")?audio(++n===1?"stale?deadline=1":"fresh"):media);
+  const b=plugin("bilibili",async u=>u.endsWith("/playurl")?audio(++n===1?"stale?deadline=1":"fresh"):media,{mp4Quality:"off"});
   const src=await b.getMediaSource({id,cid:1});
   assert(src.url.endsWith("fresh"));assert.equal(n,2);assert.equal(src.headers.Range,"bytes=0-");
 });
@@ -126,7 +126,7 @@ test("Bilibili ignores foreign media, prefers a direct-capable sibling and check
     }
   };
   const mod={exports:{}};
-  Function("module","require",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(mod,()=>http);
+  Function("module","require","env",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(mod,()=>http,{getUserVariables:()=>({mp4Quality:"off"})});
   const src=await mod.exports.getMediaSource({id,cid:1});
   assert.equal(src.url,"https://b.bilivideo.com/full");
   assert.deepEqual(requests,[src.url]);

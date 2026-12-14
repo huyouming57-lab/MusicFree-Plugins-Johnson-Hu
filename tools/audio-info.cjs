@@ -12,7 +12,6 @@ const b=mod.exports;
     process.exitCode=2;return;
   }
   const item=/^(?:BV[A-Za-z0-9]{10}|av[1-9]\d*)$/.test(value) ? {id:value} : await b.importMusicItem(value);
-  variables.mp4Quality=quality;
   const src=await b.getMediaSource(item,quality);
   const a=src.audioInfo;
   console.log(JSON.stringify({requested:quality,reported:src.quality,video:a.includesVideo,

@@ -52,7 +52,7 @@ test("download compatibility uses a complete MP4 with sound, without an injected
   assert.equal(s.url,mp4);
   assert(!s.headers.Range);
   assert(f.calls.includes("HEAD"));
-  assert.equal((await f.run("standard")).url,audio);
+  assert.equal((await f.run("standard")).url,mp4);
 });
 test("reject truncated, multi-segment and silent MP4",async()=>{
   for(const opts of [{partial:true},{split:true},{silent:true}]){
@@ -75,7 +75,7 @@ function indexMovie(opts={}) {
   const file=Buffer.concat([box("ftyp",Buffer.from("isom")),box("moov",track("vide"),box("trak",
     box("mdia",mdhd,box("hdlr",Buffer.alloc(8),Buffer.from("soun")),
       box("minf",box("stbl",box("stsd",num(0),num(1),entry)))))),box("mdat",Buffer.alloc(1000))]);
-  const calls=[], variables={mp4Quality:"high",...opts.settings};
+  const calls=[], variables={...opts.settings};
   const http={
     async head(url,c) {
       assert(!c.headers.Range);
@@ -88,6 +88,8 @@ function indexMovie(opts={}) {
         assert.equal(c.params.cid,22);
         if(c.params.fnval===16) return wrap({dash:{audio:[{baseUrl:audio,bandwidth:185000}]}});
         calls.push(c.params.qn);
+        if(opts.refuse && c.params.qn>16) throw Object.assign(Error(),{response:{status:429}});
+        if(opts.onlyLow && c.params.qn!==16)return wrap({format:"flv",durl:[]});
         return wrap({cid:opts.cid||22,quality:opts.qn||64,format:opts.format||"mp4720",timelength:630000,
           durl:[{url:mp4,size:file.length,length:630000}]});
       }
@@ -102,7 +104,7 @@ function indexMovie(opts={}) {
   Function("require","module","env",source)(()=>http,mod,{getUserVariables:()=>variables});
   return {calls,run:q=>mod.exports.getMediaSource({id,cid:22},q)};
 }
-test("optional high and super read the AAC average rate, not total size or video qn",async()=>{
+test("legacy slot values for high and super read the AAC average rate, not total size or video qn",async()=>{
   for(const [quality,qn] of [["high",64],["super",80],["standard",64]]){
     const movie=indexMovie({settings:{mp4Quality:quality}});
     const file=await movie.run(quality);
@@ -135,4 +137,33 @@ test("respect cap before fetching video, reject mismatched part, duration and un
   for (const opts of [{duration:320000},{cid:23},{format:"flv"}]) {
     await assert.rejects(indexMovie(opts).run("high"));
   }
+});
+test("default app selection checks a complete source for every quality, even after upgrading old slots",async()=>{
+  for(const settings of [{},{mp4Quality:""},{mp4Quality:"low"},{mp4Quality:"high"}]){
+    const f=indexMovie({settings});
+    for(const q of ["low","standard","high","super"]){
+      const s=await f.run(q);
+      assert.equal(s.url,mp4);
+      assert.equal(s.audioInfo.requestedQuality,q);
+      assert.equal(s.audioInfo.requestedQn,{low:16,standard:64,high:64,super:80}[q]);
+      assert(!s.headers.Range);
+    }
+  }
+});
+test("unsupported high containers fall back to the exact same part at low without inflating the rate",async()=>{
+  const f=indexMovie({onlyLow:true,rate:64000,format:"mp4",qn:16});
+  const s=await f.run("super");
+  assert.deepEqual(f.calls,["audio",80,64,16,"movie"]);
+  assert.equal(s.quality,"low");
+  assert.equal(s.audioInfo.requestedQuality,"super");
+  assert.equal(s.audioInfo.returnedQn,16);
+});
+test("refusal prevents all compatibility downshifts, while users can turn video off at every quality",async()=>{
+  const f=indexMovie({refuse:true});
+  await assert.rejects(f.run("super"),/429/);
+  await assert.rejects(f.run("low"),/429/);
+  assert.deepEqual(f.calls,["audio",80]);
+  const pure=indexMovie({settings:{mp4Quality:"off"}});
+  for(const q of ["standard","high","super","low"])assert.equal((await pure.run(q)).url,audio);
+  assert.deepEqual(pure.calls,[]);
 });

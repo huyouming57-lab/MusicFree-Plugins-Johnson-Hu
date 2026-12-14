@@ -474,7 +474,7 @@ async function getMediaSource(item, quality) {
   if (prior && prior.until > Date.now()) throw prior.error;
   const end = Date.now() + 9000;
   quality=quality||"standard";
-  const options=downloadOptions(quality);
+  const options=downloadOptions();
   return shared("resolve:"+key+":"+quality+":"+options.active+":"+options.limit,0,async () => {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -495,14 +495,15 @@ async function getMediaSource(item, quality) {
   });
 }
 
-// A higher compatibility slot is opt-in. The original low slot stays usable.
+// Route every quality through full-file checks. Old slot names no longer
+// silently disable downloads when the user changes quality in MusicFree.
 // MusicFree 1.0.0 calls getMediaSource for both playback and downloads.
-function downloadOptions(quality) {
+function downloadOptions() {
   const values = typeof env !== "undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
-  const slot = String(values.mp4Quality || "low").trim().toLowerCase();
+  const mode = String(values.mp4Quality || "auto").trim();
   const limit = Number(values.maxMp4MB);
   return {
-    active: slot!=="off" && (quality==="low" || quality===slot),
+    active: !/^(?:off|false|0|no)$/i.test(mode),
     limit: limit>0 && Number.isFinite(limit) ? Math.floor(limit*1000000) : Infinity
   };
 }
@@ -620,21 +621,23 @@ function source(url,headers,size,track,extra) {
     audioInfo:Object.assign({},track,extra)};
 }
 
-async function progressive(params,cid,headers,end,quality,limit) {
+async function progressive(params,cid,headers,end,qn,limit) {
   // 32 often collapses to 16. Ask for the tested 720p container for
   // standard/high and compare the actual AAC rate, not the label.
-  const qn=quality==="low"?16:quality==="super"?80:64;
+
   const args=Object.assign({},params,{cid,fnval:1,qn});
-  const result=data(await get("/x/player/playurl",args,undefined,end),"兼容下载");
+  const result=data(await get("/x/player/playurl",args,undefined,Math.min(end,Date.now()+2600)),"兼容下载");
   const parts=result.durl;
-  if ((result.cid && String(result.cid)!==String(cid)) || !/^(?:mp4|mp4720)$/.test(result.format) ||
-      !Array.isArray(parts) || parts.length!==1 || !parts[0] || result.is_drm || result.drm_tech_type)
-    throw new Error("Bilibili：没有单文件 MP4，不能只保存第一段");
+  if ((result.cid && String(result.cid)!==String(cid)) || result.is_drm || result.drm_tech_type)
+    throw new Error("Bilibili：分 P 不符或内容受保护");
+  if (!/^(?:mp4|mp4720)$/.test(result.format) ||
+      !Array.isArray(parts) || parts.length!==1 || !parts[0])
+    throw incompatible("没有单文件 MP4，不能只保存第一段");
   const part=parts[0], size=Number(part.size), ms=Number(part.length);
   if (!Number.isSafeInteger(size) || size<32 || !(ms>0) || !Number.isFinite(ms) ||
       (result.timelength && !(Math.abs(ms-Number(result.timelength))<=2000)))
-    throw new Error("Bilibili：文件长度不符");
-  if(size>limit) throw new Error("Bilibili：MP4 约 "+Math.ceil(size/1e6)+" MB，超过 maxMp4MB 限制");
+    throw incompatible("文件长度不符");
+  if(size>limit) throw incompatible("MP4 约 "+Math.ceil(size/1e6)+" MB，超过 maxMp4MB 限制");
   const urls=audioUrls({baseUrl:part.url,backup_url:part.backup_url}).filter(trustedMedia);
   for (const url of urls.slice(0,2)) {
     try {
@@ -644,12 +647,41 @@ async function progressive(params,cid,headers,end,quality,limit) {
       const track=await inspectMp4(url,headers,size,end);
       if(!track || (track.seconds && Math.abs(track.seconds*1000-ms)>2200)) continue;
       return source(url,headers,size,track,{requestedQn:qn,returnedQn:result.quality||null,
-        container:result.format,includesVideo:true,requestedQuality:quality});
+        container:result.format,includesVideo:true});
     } catch (e) {
       if (e.response && [401,403,412,429].includes(e.response.status)) throw e;
     }
   }
-  throw new Error("Bilibili：无法验证完整 MP4 音轨或续传能力");
+  throw incompatible("无法验证完整 MP4 音轨或续传能力");
+}
+
+function incompatible(reason) {
+  const err=new Error("Bilibili："+reason);
+  err.tryLower=true;
+  return err;
+}
+
+// Keep the original cid and the user's size cap on every candidate. A
+// refused request, inconsistent identity or DRM is never a quality fallback.
+async function compatibleFile(params,cid,headers,end,quality,limit) {
+  const order=quality==="low"?[16]:quality==="super"?[80,64,16]:[64,16];
+  let last;
+  for(const qn of order) {
+    if(last && end-Date.now()<450) break;
+    try {
+      const key="mp4:"+JSON.stringify([params,String(cid),qn,String(limit)]);
+      const result=await shared(key,0,()=>progressive(params,cid,headers,end,qn,limit));
+      return Object.assign({},result,{
+        headers:Object.assign({},result.headers),
+        audioInfo:Object.assign({},result.audioInfo,{requestedQuality:quality})
+      });
+    } catch(e) {
+      const code=e.response && e.response.status;
+      if(e.cooldown || (!e.tryLower && code!==404 && code!==410 && !/\(-400\)/.test(e.message))) throw e;
+      last=e;
+    }
+  }
+  throw last;
 }
 
 async function resolveAudio(item, quality, end, options) {
@@ -658,19 +690,28 @@ async function resolveAudio(item, quality, end, options) {
   if (!cid) throw new Error("Bilibili：没有分 P 编号");
   const playbackHeaders = {"User-Agent":headers["user-agent"],
     Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
-  const singleFile=()=>progressive(params,cid,playbackHeaders,end,quality,options.limit);
+  const singleFile=()=>compatibleFile(params,cid,playbackHeaders,end,quality,options.limit);
   if(options.active && quality==="low") return singleFile();
   const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
   const metaKey = "play:"+JSON.stringify(args);
-  const result = await shared(metaKey,15000,async () => {
-    try {
-      return data(await get("/x/player/playurl",args,undefined,end),"播放");
-    } catch (e) {
-      if (e.response || !/\(-400\)|接口响应异常/.test(e.message)) throw e;
-      return data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
-    }
-  });
-  if (result.cid && String(result.cid)!==String(cid)) {
+  let result;
+  try {
+    result = await shared(metaKey,15000,async () => {
+      try {
+        const deadline=options.active?Math.min(end,Date.now()+2200):end;
+        return data(await get("/x/player/playurl",args,undefined,deadline),"播放");
+      } catch (e) {
+        if (e.response || !/\(-400\)|接口响应异常/.test(e.message)) throw e;
+        return data(await get("/x/player/wbi/playurl",await sign(args,end),undefined,end),"播放");
+      }
+    });
+  } catch(e) {
+    const code=e.response && e.response.status;
+    if(options.active && !e.cooldown && (code>=500 || code===408 || /timeout|超时|network/i.test(e.message)))
+      return singleFile();
+    throw e;
+  }
+  if (result.is_drm || (result.cid && String(result.cid)!==String(cid))) {
     recent.delete(metaKey);
     throw new Error("Bilibili：分 P 返回不匹配");
   }
@@ -1359,16 +1400,16 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
-    {key:"mp4Quality",name:"兼容下载音质（含视频，较耗流量）",hint:"默认 low。加开一档填 standard、high 或 super，off 全关"},
+    {key:"mp4Quality",name:"四档兼容下载（可能包含视频）",hint:"默认 auto，直接在 App 选择音质。填 off 仅纯音频，可能无法下载"},
     {key:"maxMp4MB",name:"含视频文件上限（MB）",hint:"例如 100，留空不限。音质回退由应用控制"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
     {key:"offsetMs",name:"歌词延后毫秒数",hint:"例如 500 或 -500"}
   ],
   getLyric: autoLyric,
   platform: "bilibili",
-  description: "下载选低音质，标准播放默认纯音频。可选高档下载需将 mp4Quality 填 high，下载音质也选高。兼容档 MP4 含视频，体积可能翻倍。可用 maxMp4MB 限制大小。实际音质取决于原音轨。",
+  description: "在 App 选择下载音质即可。四档均尝试兼容文件，可能回落到较低码率。播放与下载共用音源，可能包含视频。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
   author: "Johnson Hu",
-  version: "4.2.0",
+  version: "4.2.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

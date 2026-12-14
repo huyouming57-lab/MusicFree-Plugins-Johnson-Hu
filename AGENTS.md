@@ -12,7 +12,8 @@ node tools/sync.cjs --check && node test.cjs && node --test youtube-player.test.
 | Prioritize audio. Reject unrelated videos, foreign hosts, silent video and protected formats. | youtube-player.test.cjs and test.cjs |
 | Retry temporary failures within one playback action. Drop failed metadata, bound the attempt count and respect login and rate limits across qualities. | Youtube.js functions player, getMediaSource and youtube-retry.test.cjs |
 | Keep the platform, author, version and update URL consistent with plugins.json. | test.cjs |
-| Verify a default low-quality Bilibili download with no initial Range, full length, an audio track and matching resumed bytes. Keep standard playback audio-only. | tests/download.test.cjs and tests/live.cjs |
+| Use empty settings for low, standard, high and super. Check no-Range GET, actual audio rate, complete length and matching resumed bytes. Exercise mp4Quality=off separately. | tests/download.test.cjs and tests/live.cjs |
+| Preserve the working lower-rate audio if higher direct files fail the whole-file check. Do not retry an access refusal. | tests/youtube-download.test.cjs and youtube-online.cjs |
 | Enforce YouTube login decisions across import, direct search and playback. A watch link is navigation only. | tests/youtube-access.test.cjs |
 | Distinguish a search hit, access prompt, verified stream and complete download. | youtube-online.cjs and tests/full-file.cjs verify the stock first request, resumed bytes and full decode. |
 | Never label video qn or total file bandwidth as audio quality. Reject silent, oversized and mismatched files. | tests/download.test.cjs and tests/live.cjs |

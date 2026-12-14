@@ -186,6 +186,13 @@ function webRequest(method,config,body,timeout) {
     Object.assign({},body,{context:{client}}),{headers,timeout});
 }
 
+// Downloads and playback share the app-wide quality setting. A local
+// preference keeps an already working low option without changing Bilibili.
+function preferLowAudio() {
+  const values=typeof env!=="undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
+  return /^(true|1|yes|on)$/i.test(String(values.preferLow||"").trim());
+}
+
 function allowMuxed() {
   const values = typeof env !== "undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
   return !/^(?:off|false|0|no)$/i.test(String(values.allowMuxed || "").trim());
@@ -229,9 +236,10 @@ function candidates(record,quality,muxed) {
     const u=directURL(f);
     if (!u || /\.(?:mpd|m3u8)$/i.test(u.pathname) || seen.has(u.href)) continue;
     seen.add(u.href);
-    const rate=Number(f.bitrate)||0;
+    const rate=Number(f.averageBitrate || f.bitrate)||0;
+    const audioRate=audio?rate:Number(f.audioBitrate)*1000||0;
     const row={url:u.href,size:Number(f.contentLength)||undefined,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
-      score:audio?Math.abs(rate-target):rate};
+      audioRate, score:audio?(quality==="super" ? -rate : Math.abs(rate-target)):rate};
     groups[row.kind].push(row);
   }
   groups.audio.sort((a,b)=>Number(b.mp4)-Number(a.mp4) || a.score-b.score);
@@ -243,8 +251,12 @@ function candidates(record,quality,muxed) {
   }
   // Prefer audio. Never race a much larger video against a working audio URL.
   const formats=groups.audio.slice(0,2);
-  const other=groups.audio.find(x=>x.mp4!==groups.audio[0].mp4 && !formats.includes(x));
-  if (other) formats.push(other);
+  // A server can support only the small audio file. Keep the low selection
+  // even when higher rates on the same container occupy both preferred slots.
+  const low=groups.audio.slice().sort((a,b)=>Number(b.mp4)-Number(a.mp4) ||
+    Math.abs(a.audioRate-64000)-Math.abs(b.audioRate-64000))[0];
+  const other=groups.audio.find(x=>x.mp4!==groups.audio[0].mp4);
+  for(const item of [low,other]) if(item && !formats.includes(item)) formats.push(item);
   return [formats,groups.video.slice(0,2),groups.manifest].filter(group=>group.length);
 }
 
@@ -343,6 +355,39 @@ function mediaHeaders(id) {
   return {"user-agent":UA,referer:ROOT+"/watch?v="+id};
 }
 
+// Android strips Range from the first download request. Confirm that a
+// direct candidate also advertises the same full file without that header.
+// HEAD unsupported or indeterminate is weaker evidence: prefer a verified
+// sibling while retaining the original streaming candidate as a last resort.
+async function fullLength(f,headers,token,end,expected) {
+  if(typeof http.head!=="function") return null;
+  let head;
+  try {
+    head=await http.head(f.url,{
+      headers:Object.assign({},headers,{"Accept-Encoding":"identity"}),
+      timeout:timeLeft(end,1100),cancelToken:token && token.token
+    });
+  } catch(e) {
+    if(!e.response) return null;
+    head=e.response;
+  }
+  if([401,403,429].includes(head.status)) throw httpStop(head.status,head);
+  if([405,501].includes(head.status)) return null;
+  const h=head.headers || {};
+  if(head.status!==200 || h["content-range"] ||
+     (h["content-type"] && !/^(?:audio\/|video\/|application\/(?:octet-stream|mp4))/i.test(h["content-type"])))
+    throw fail("完整文件不可用");
+  const size=Number(h["content-length"]);
+  if(!h["content-length"]) return null;
+  if(!Number.isSafeInteger(size) || size<=512 || (expected && expected!==size))
+    throw fail("完整文件长度不符");
+  return size;
+}
+
+function audioQuality(rate) {
+  return rate>=256000 ? "super" : rate>=160000 ? "high" : rate>=96000 ? "standard" : "low";
+}
+
 async function probe(f,token,id,end) {
   const manifest=f.kind==="hls" || f.kind==="dash";
   const headers=mediaHeaders(id);
@@ -372,8 +417,13 @@ async function probe(f,token,id,end) {
     if (cr && (!range || Number(range[1])+1!==check.data.byteLength ||
         Number(range[2])<=Number(range[1]) || (f.size && f.size!==Number(range[2]))))
       throw fail("媒体长度不符");
-    headers.Range="bytes=0-";
-    return {url:f.url,headers,maxAge:0,size:f.size || (range ? Number(range[2]) : undefined)};
+    const expected=f.size || (range ? Number(range[2]) : undefined);
+    const size=await fullLength(f,headers,token,end,expected);
+    if(!mediaURL(f.url)) throw fail("音源已过期或无效");
+    if(!size) headers.Range="bytes=0-";
+    return {url:f.url,headers,maxAge:0,size:size||expected,fullLengthChecked:!!size,
+      quality:f.audioRate>0 ? audioQuality(f.audioRate) : "low",
+      audioInfo:{bitrate:f.audioRate||null,estimated:true,includesVideo:f.kind==="video"}};
   }
   return {url:f.url,headers,maxAge:0,streamOnly:true};
 }
@@ -402,13 +452,24 @@ async function resolveOnce(id,quality,end,muxed) {
   // validated manifest only when this response had NO direct candidates.
   // Never reuse a failed probe, or hide an audio URL for another quality.
   async function choose() {
+    let unconfirmed;
     for (const group of groups) {
+      if(unconfirmed && ["hls","dash"].includes(group[0].kind)) return unconfirmed;
       for(let i=0;i<group.length;i+=2) {
+        if(unconfirmed && end-Date.now()<450) return unconfirmed;
         timeLeft(end,1900);
-        const ok=await firstUsable(group.slice(i,i+2),(f,t)=>probe(f,t,id,end),http);
+        const ok=await firstUsable(group.slice(i,i+2),async(f,t)=>{
+          const src=await probe(f,t,id,end);
+          if(src.fullLengthChecked===false && typeof http.head==="function"){
+            if(!unconfirmed) unconfirmed=src;
+            return null;
+          }
+          return src;
+        },http);
         if (ok) return ok;
       }
     }
+    if(unconfirmed) return unconfirmed;
     throw fail("音源探测失败");
   }
   if(groups.some(g=>g.some(f=>f.kind==="audio" || f.kind==="video"))) return choose();
@@ -428,6 +489,7 @@ async function getMediaSource(item,quality) {
   const id = ids[0];
   if (!id) throw fail("歌曲 ID 无效");
   const muxed=allowMuxed();
+  if(preferLowAudio()) quality="low";
   const prior=restrictions.get(id);
   if (prior && prior.until>Date.now()) throw prior.error;
   return shared("source:"+id+":"+quality+":"+muxed,0,async()=>{
@@ -911,15 +973,16 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
+    {key:"preferLow",name:"仅 YouTube 优先低档",hint:"默认关闭。若仍只有低档可用，填 true。影响本插件播放与下载"},
     {key:"allowMuxed",name:"无纯音频时使用带声音的 MP4",hint:"默认开启，可能增加流量或下载视频，填写 false 关闭"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
     {key:"offsetMs",name:"歌词延后毫秒数",hint:"例如 500 或 -500"}
   ],
   getLyric: autoLyric,
   platform: "Youtube",
-  description: "登录或验证受限时，请在歌曲更多菜单点 ID 复制，到 [YouTube 官网](https://www.youtube.com/) 打开原视频。仅有流媒体清单时无法下载。外部登录不会授权插件。请勿在插件中填写密码或 Cookie。",
+  description: "四档优先纯音频，检查文件长度并保留低码率候选。允许时可回退到含声音的 MP4。仅有清单时无法下载。登录或验证请用官方入口，外部登录不会授权插件。",
   author: "Johnson Hu",
-  version: "4.2.0",
+  version: "4.2.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

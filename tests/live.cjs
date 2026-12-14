@@ -34,21 +34,23 @@ async function run(){
     if(range)assert.equal(r.status,206);
     return r.data;
   }
-  const config={mp4Quality:"high"};
+  // Full file checks MUST use the unmodified installation defaults.
+  const config={mp4Quality:"off"};
   const mod={exports:{}};
   Function("module","require","env",fs.readFileSync(path.join(__dirname,"../bilibili.js"),"utf8"))(
     mod,require,{getUserVariables:()=>config});
-  for(const quality of ["low","high"]) {
-    const plugin=quality==="low"?b:mod.exports;
+  for(const quality of ["low","standard","high","super"]) {
+    const plugin=b;
     const file=await check(quality+" compatible source",()=>plugin.getMediaSource({id},quality));
     if(file)await check(quality+" stock GET + tail + decode",async()=>{
       assert(!file.headers.Range);
+      assert.equal(file.audioInfo.requestedQuality,quality);
       const info=await fullFile(axios,file,635);
       console.log(quality,file.quality,file.audioInfo.requestedQn,file.audioInfo.returnedQn,
         info.codec,info.channels,info.bps,info.seconds,info.bytes,info.ms+"ms");
     });
   }
-  const s=await check("bilibili standard audio",()=>b.getMediaSource({id},"standard"));
+  const s=await check("audio-only switch, standard playback",()=>mod.exports.getMediaSource({id},"standard"));
   if(!s)return;
   const bytes=await check("full audio with Range",async()=>{
     const data=await get(s,"bytes=0-"); console.log(probeBytes(data,635)); return data;

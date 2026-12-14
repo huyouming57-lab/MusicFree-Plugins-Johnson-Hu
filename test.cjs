@@ -5,7 +5,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const {plugins} = require("./plugins.json");
 const read = name => fs.readFileSync(path.join(__dirname,name+".js"),"utf8");
-const env = {};
+// Exercise the audio-only switch and streaming headers separately from stock downloads.
+const env = {mp4Quality:"off"};
 const http = {};
 // Render the player fixture through the public page, as MusicFree sees it.
 const transport = new Proxy(http,{get(target,key) {
