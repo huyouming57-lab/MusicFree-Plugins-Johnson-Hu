@@ -223,13 +223,13 @@ function searchResult(response) {
   return result;
 }
 
-async function searchBase(keyword, page, type) {
+async function searchBase(keyword, page, type, deadline) {
   const searchHeaders = {
     origin: "https://search.bilibili.com",
     referer: "https://search.bilibili.com/",
   };
 
-  const end = Date.now()+7500;
+  const end = deadline || Date.now()+7500;
 
   const params = {
     keyword: keyword,
@@ -241,14 +241,17 @@ async function searchBase(keyword, page, type) {
     web_location: 1430654,
   };
 
-  // Establish the public visitor once. The public search normally needs
-  // no signing metadata, so defer the extra nav request to the fallback.
-  const visitorCookie = await shared("visitor",0,()=>cookie(end)).catch(()=>"");
-  if (visitorCookie) searchHeaders.cookie = visitorCookie;
+  // Establish one visitor per session. Some networks refuse the first
+  // public search without this cookie. Concurrent lookups share the setup.
+  const visitorCookie=await shared("visitor",0,()=>cookie(end)).catch(e=>{
+    if(e.cooldown || accessError(e.response && e.response.status))throw e;
+    return "";
+  });
+  if(visitorCookie)searchHeaders.cookie=visitorCookie;
   try {
     return searchResult(await get("/x/web-interface/search/type", params, searchHeaders, end));
   } catch (err) {
-    if (err.response && [401,403,412,429].includes(err.response.status)) throw err;
+    if (err.cooldown || (err.response && [401,403,412,429].includes(err.response.status))) throw err;
     if (/接口要求验证|\(-412\)|\(-352\)/.test(err.message)) throw err;
   }
   const signed = await sign(params,end);
@@ -301,7 +304,7 @@ function media(raw) {
 // Keep only recording keys from earlier pages of this short search session.
 const searchPages = new Map();
 function rankedPage(keyword,type,page,rows) {
-  const key=JSON.stringify([type || "music",keyword]);
+  const key=JSON.stringify([type || "music",keyword.toLowerCase()]);
   let session=searchPages.get(key);
   if(!session || session.until<Date.now()) {
     if(searchPages.size>=10) searchPages.delete(searchPages.keys().next().value);
@@ -331,8 +334,9 @@ async function search(keyword, page, type) {
     return {isEnd:true, data:page===1 ? [await importMusicItem(keyword)] : []};
   const artist = type === "artist";
 
+  keyword=keyword.replace(/\s+/g," ");
   const kind = artist ? "bili_user" : "video";
-  const result = await shared(JSON.stringify([kind,keyword,page]),60000,
+  const result = await shared(JSON.stringify([kind,keyword.toLowerCase(),page]),60000,
     ()=>searchBase(keyword,page,kind));
 
   const items = result.result.filter(x=>x && typeof x === "object");
@@ -563,6 +567,19 @@ function aacInfo(v, first, last) {
 
 // Skip mdat and large sample tables by walking ISO-BMFF box boundaries.
 // Bound remote reads to 5 x 8 KiB regardless of file size.
+// Do not let a quick failure on one leg hide a refusal on the other.
+// Both operations are bounded. A second index read requires a verified HEAD.
+async function checkedPair(first,second) {
+  function settle(task){
+    return Promise.resolve().then(task).then(value=>({value}),error=>({error}));
+  }
+  const pair=await Promise.all([settle(first),settle(second)]);
+  const failed=pair.find(x=>x.error && (x.error.cooldown ||
+    (x.error.response && [401,403,412,429].includes(x.error.response.status)))) ||
+    pair.find(x=>"error" in x);
+  if(failed)throw failed.error;
+  return pair.map(x=>x.value);
+}
 async function inspectMp4(url, headers, size, end) {
   let start=-1, view, reads=0, boxes=0;
   async function read(at,n) {
@@ -570,10 +587,19 @@ async function inspectMp4(url, headers, size, end) {
     if (!view || at<start || at+n>start+view.byteLength) {
       if (++reads>5) throw new Error("MP4 索引超出预检限制");
       const last = Math.min(at+8191,size-1);
-      const r = await axios.get(url,{
+      const fetchRange = () => axios.get(url,{
         headers:Object.assign({},headers,{Range:"bytes="+at+"-"+last,"Accept-Encoding":"identity"}),
         timeout:remaining(end,1700),responseType:"arraybuffer",maxContentLength:8192
       });
+      let r;
+      if(reads===1){
+        const [head,first]=await checkedPair(
+          ()=>axios.head(url,{headers,timeout:remaining(end,1800)}),fetchRange);
+        if (head.status!==200 || Number(head.headers["content-length"])!==size ||
+            !/^(?:video\/mp4|audio\/mp4|application\/(?:mp4|octet-stream))\b/i.test(head.headers["content-type"]||""))
+          throw new Error("MP4 文件头与预期不符");
+        r=first;
+      }else r=await fetchRange();
       if (r.status!==206 || r.headers["content-range"]!=="bytes "+at+"-"+last+"/"+size ||
           !r.data || r.data.byteLength!==last-at+1) throw new Error("MP4 分段不完整");
       start=at;
@@ -621,12 +647,26 @@ function source(url,headers,size,track,extra) {
     audioInfo:Object.assign({},track,extra)};
 }
 
-async function progressive(params,cid,headers,end,qn,limit) {
-  // 32 often collapses to 16. Ask for the tested 720p container for
-  // standard/high and compare the actual AAC rate, not the label.
-
-  const args=Object.assign({},params,{cid,fnval:1,qn});
-  const result=data(await get("/x/player/playurl",args,undefined,Math.min(end,Date.now()+2600)),"兼容下载");
+// Keep only descriptions of successfully verified MP4s, never media bytes.
+// Repeat playback still rechecks the URL, full length, range and audio track.
+const verifiedFiles=new Map();
+function fileKey(params,cid,qn) {
+  return JSON.stringify([params,String(cid),qn]);
+}
+function fileMeta(params,cid,end,qn){
+  const k=fileKey(params,cid,qn);
+  const old=verifiedFiles.get(k);
+  if(old && old.until>Date.now() && trustedMedia(old.url))return Promise.resolve(old.result);
+  verifiedFiles.delete(k);
+  return shared("mp4-info:"+k,0,async()=>{
+    const args=Object.assign({},params,{cid,fnval:1,qn});
+    return data(await get("/x/player/playurl",args,undefined,Math.min(end,Date.now()+2600)),"兼容下载");
+  });
+}
+async function progressive(params,cid,headers,end,qn,limit,early) {
+  const key=fileKey(params,cid,qn);
+  const previous=verifiedFiles.get(key);
+  const result=await (early || fileMeta(params,cid,end,qn));
   const parts=result.durl;
   if ((result.cid && String(result.cid)!==String(cid)) || result.is_drm || result.drm_tech_type)
     throw new Error("Bilibili：分 P 不符或内容受保护");
@@ -641,16 +681,21 @@ async function progressive(params,cid,headers,end,qn,limit) {
   const urls=audioUrls({baseUrl:part.url,backup_url:part.backup_url}).filter(trustedMedia);
   for (const url of urls.slice(0,2)) {
     try {
-      const head=await axios.head(url,{headers,timeout:remaining(end,1800)});
-      if (head.status!==200 || Number(head.headers["content-length"])!==size ||
-          !/^(?:video\/mp4|audio\/mp4|application\/(?:mp4|octet-stream))\b/i.test(head.headers["content-type"]||"")) continue;
       const track=await inspectMp4(url,headers,size,end);
       if(!track || (track.seconds && Math.abs(track.seconds*1000-ms)>2200)) continue;
+      if(!previous || previous.result!==result){
+        if(verifiedFiles.size>=24)verifiedFiles.delete(verifiedFiles.keys().next().value);
+        verifiedFiles.set(key,{result,url,until:Date.now()+12000});
+      }
       return source(url,headers,size,track,{requestedQn:qn,returnedQn:result.quality||null,
         container:result.format,includesVideo:true});
     } catch (e) {
       if (e.response && [401,403,412,429].includes(e.response.status)) throw e;
     }
+  }
+  if(previous && previous.result===result){
+    verifiedFiles.delete(key);
+    if(end-Date.now()>1300)return progressive(params,cid,headers,end,qn,limit);
   }
   throw incompatible("无法验证完整 MP4 音轨或续传能力");
 }
@@ -663,14 +708,14 @@ function incompatible(reason) {
 
 // Keep the original cid and the user's size cap on every candidate. A
 // refused request, inconsistent identity or DRM is never a quality fallback.
-async function compatibleFile(params,cid,headers,end,quality,limit) {
+async function compatibleFile(params,cid,headers,end,quality,limit,early) {
   const order=quality==="low"?[16]:quality==="super"?[80,64,16]:[64,16];
   let last;
   for(const qn of order) {
     if(last && end-Date.now()<450) break;
     try {
       const key="mp4:"+JSON.stringify([params,String(cid),qn,String(limit)]);
-      const result=await shared(key,0,()=>progressive(params,cid,headers,end,qn,limit));
+      const result=await shared(key,0,()=>progressive(params,cid,headers,end,qn,limit,qn===order[0]?early:null));
       return Object.assign({},result,{
         headers:Object.assign({},result.headers),
         audioInfo:Object.assign({},result.audioInfo,{requestedQuality:quality})
@@ -690,8 +735,27 @@ async function resolveAudio(item, quality, end, options) {
   if (!cid) throw new Error("Bilibili：没有分 P 编号");
   const playbackHeaders = {"User-Agent":headers["user-agent"],
     Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
-  const singleFile=()=>compatibleFile(params,cid,playbackHeaders,end,quality,options.limit);
+  let timer,early;
+  const singleFile=()=>{
+    clearTimeout(timer);
+    return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early);
+  };
   if(options.active && quality==="low") return singleFile();
+  // Give pure audio a head start. For a slow lookup, overlap exactly one
+  // file description (no video data) with the remaining audio checks.
+  if(options.active && end-Date.now()>1200){
+    timer=setTimeout(()=>{
+      if(end-Date.now()<450)return;
+      early=fileMeta(params,cid,end,quality==="super"?80:64);
+      early.catch(()=>{}); // joined only if the alternate is needed
+    },180);
+  }
+  try{
+    return await preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile);
+  }finally{clearTimeout(timer);}
+}
+const completeChoice=new Map();
+async function preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile) {
   const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
   const metaKey = "play:"+JSON.stringify(args);
   let result;
@@ -724,7 +788,13 @@ async function resolveAudio(item, quality, end, options) {
     // A small range can succeed while the initial full download gets 567.
     // Prefer a complete audio file if its HEAD and bounded range agree.
     const best=audio[0];
-    let direct;
+    let direct, rangeOnly;
+    const choiceKey=JSON.stringify([metaKey,quality,options.limit]);
+    const choice=completeChoice.get(choiceKey);
+    if(choice && choice.until>Date.now() && choice.dash===result && trustedMedia(choice.url)){
+      return singleFile();
+    }
+    completeChoice.delete(choiceKey);
     if(best && Number(best.bandwidth)>0 && axios.head) {
       const trusted=audioUrls(best).filter(trustedMedia);
       // A backup may reject HEAD even when the primary allows streaming.
@@ -746,12 +816,17 @@ async function resolveAudio(item, quality, end, options) {
           break;
         } catch(e) {
           if(e.response && [401,403,412,429].includes(e.response.status)) throw e;
+          if(e.response && e.response.status===567)rangeOnly=true;
         }
       }
     }
     if(direct && quality!=="super" && direct.audioInfo.bitrate>=target*0.83) return direct;
     try {
       const file=await singleFile();
+      if(rangeOnly && !direct){
+        if(completeChoice.size>=24)completeChoice.delete(completeChoice.keys().next().value);
+        completeChoice.set(choiceKey,{dash:result,url:file.url,until:Date.now()+10000});
+      }
       return direct && (!file.audioInfo.bitrate || direct.audioInfo.bitrate>=file.audioInfo.bitrate*0.95) ? direct : file;
     } catch(e) {
       if(!direct || e.cooldown || (e.response && [401,403,412,429].includes(e.response.status))) throw e;
@@ -1409,7 +1484,7 @@ module.exports = {
   platform: "bilibili",
   description: "在 App 选择下载音质即可。四档均尝试兼容文件，可能回落到较低码率。播放与下载共用音源，可能包含视频。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
   author: "Johnson Hu",
-  version: "4.2.1",
+  version: "4.3.1",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

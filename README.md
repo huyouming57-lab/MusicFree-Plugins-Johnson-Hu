@@ -2,7 +2,7 @@
 
 适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 主分支订阅 · Youtube 4.3.0
+## 主分支订阅 · bilibili 和 Youtube 4.3.1
 
 **先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。
 
@@ -12,17 +12,21 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 | 单独安装 | 版本 | 本次变化 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.2.1 | 默认四档兼容下载，保留视频回退开关和大小上限 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.0 | 优先原视频。缺地址时核对 bilibili 同曲，支持关闭 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.3.1 | 缩短取源等待，复播时重新验证文件 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.1 | 并行核对媒体与文件头，减少链接导入后的重复请求 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 保持原版，支持自动取词、手动关联和时间偏移 |
 
 [手机导入页](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site) 沿用原有访问权限。无法打开时可直接使用上面的公开地址，或下载仓库中的 JS 在本地安装。平台名、原始 ID 与分 P 保持不变。其他平台仍需对应插件。
 
 ### 更新后怎么用
 
-1. 同步主分支订阅，确认 **Youtube 4.3.0** 和 **bilibili 4.2.1**。保留现有歌单和已下载文件。
+1. 同步主分支订阅，确认 **Youtube 和 bilibili 都为 4.3.1**。保留现有歌单和已下载文件。
 2. 打开「设置」→「下载」→「下载音质」，直接选低、标准、高或超高。**取消之前失败的任务并新建下载**，避免继续使用原先的音质或残留分片。
 3. 优先用 Wi-Fi 测试一首。原版播放与下载使用同一个插件接口，四档兼容意味着播放也可能传输视频。音质是全局设置，实际码率取决于原文件。
+
+### 4.3.1 响应速度
+
+同步订阅后自动生效，音质、视频回退和同曲匹配沿用已有设置。两端复用大小写或多余空格不同的相同搜索，视频 ID 仍区分大小写。网络较慢时会提前查询一个备用描述，可能增加少量请求。不会预下载整首歌。缓存只在内存中短暂保留，播放前仍检查媒体。实测条件和两轮数据见[测试报告](TEST_REPORT.md)。
 
 ### B 站
 
@@ -39,7 +43,7 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 - 插件用音轨平均码率粗分档。低于 96 kbps 为低，96 起为标准，160 起为高，256 起为超高。未知码率保守标为低，DASH 使用平台音频带宽估计。多声道的总音频码率不代表每声道质量。应用可能继续尝试其他档，插件无法在原版中弹出逐曲确认。
 - 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后执行 `node tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
 
-### Youtube 4.3.0 怎么选音源
+### Youtube 怎么选音源
 
 原视频优先。公开音乐页面缺少媒体地址时，插件会尝试同一视频 ID 的 YouTube Music 页面和网页播放器接口。只有媒体分段通过且长度一致时，临时的 HEAD 服务器错误才允许保留分段播放候选。播放成功仍需以实际出声为准。
 

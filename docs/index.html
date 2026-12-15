@@ -37,15 +37,15 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
 <div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
-<h1>Youtube 4.3.0</h1>
-<p>优先播放原视频。缺少媒体地址时，可从 bilibili 查找同曲。原订阅地址和歌单保持不变。</p>
+<h1>音乐插件 4.3.1</h1>
+<p>缩短播放前的等待，保留原订阅、歌单和音质设置。Youtube 缺地址时仍可匹配 bilibili 同曲。</p>
 <button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
-<p>同步订阅后，确认 Youtube 为 4.3.0，bilibili 为 4.2.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
+<p>同步订阅后，确认 Youtube 和 bilibili 都为 4.3.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
 <div><strong>B 站四档兼容</strong><p>低、标准、高、超高均默认尝试完整文件，无需另外填变量。视频只提供同一档时，选超高也可能得到高档音轨。</p></div>
 <div><strong>YouTube 缺地址时</strong><p>默认向 bilibili 搜索公开歌手和歌名。仅接受版本相符、时长相差不超过 2 秒的唯一匹配。播放和下载都可能来自 bilibili，录音可能不同。关闭请在 Youtube 插件设置中将 <code>biliFallback</code> 填为 <code>false</code>。</p></div>
@@ -106,8 +106,8 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.2.1","四档默认尝试完整下载，可限制 MP4 大小","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.3.0","原视频优先，缺地址时核对同曲的歌手、版本和时长","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["bilibili","4.3.1","并行检查文件，缩短取源与复播等待","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.3.1","减少导入后的重复请求，保留同曲匹配","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
 ];
 for(const [name,version,note,bg,color,icon] of rows){
