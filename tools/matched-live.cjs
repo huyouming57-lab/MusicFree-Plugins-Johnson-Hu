@@ -23,5 +23,6 @@ Function("module","require","env",code)(mod,name=>name==="axios"?client:require(
   const src=await mod.exports.getMediaSource({id},"standard");
   if(src.sourcePlatform!=="bilibili" || src.sourceId!=="BV1Jy1UziEvn")throw Error("unexpected sample");
   console.log("simulated-missing-url real-bilibili matched",Date.now()-t,"ms");
-  console.log("full-file",await fullFile(http,src,635));
+  const file=await fullFile(http,src,635);
+  console.log("full-file PASS",file.bytes+"B",Math.round(file.seconds)+"s");
 })().catch(e=>{console.log("mixed-check failed",e.response?.status||"unavailable");process.exitCode=1;});

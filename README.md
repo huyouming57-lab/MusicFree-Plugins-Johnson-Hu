@@ -1,6 +1,6 @@
 # MusicFree 插件 · Johnson Hu
 
-适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
+适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md) · [一键测试与版本对比](VERIFICATION.md)
 
 ## 主分支订阅 · bilibili 和 Youtube 4.3.1
 

@@ -1,0 +1,132 @@
+{
+  "commit": "8b28073ee61fdd9563354e2d0559e345d9145800",
+  "plugins": [
+    {
+      "name": "bilibili",
+      "version": "4.3.1",
+      "sha256": "40c1cb4158e344e41651a714e1cde03f9a9285335833eeaf00d44ad028e20cff"
+    },
+    {
+      "name": "Youtube",
+      "version": "4.3.1",
+      "sha256": "c1fc08229e10524eb6e4912723c49de2f5fee78bcca487ec3e952f09ae3a0f2f"
+    },
+    {
+      "name": "LRCLIB",
+      "version": "3.1.0",
+      "sha256": "f2b1bc62971b4b2966e11160c9d16816bb4b71bbb00cbd106a2498a401e0a8aa"
+    }
+  ],
+  "rows": [
+    {
+      "scenario": "bilibili-search",
+      "ms": 250,
+      "requests": 2,
+      "trace": [
+        "init",
+        "search"
+      ]
+    },
+    {
+      "scenario": "bilibili-repeat",
+      "ms": 0,
+      "requests": 0,
+      "trace": []
+    },
+    {
+      "scenario": "bilibili-play",
+      "ms": 650,
+      "requests": 5,
+      "trace": [
+        "audio",
+        "mp4",
+        "head",
+        "head",
+        "bytes"
+      ]
+    },
+    {
+      "scenario": "bilibili-replay",
+      "ms": 150,
+      "requests": 2,
+      "trace": [
+        "head",
+        "bytes"
+      ]
+    },
+    {
+      "scenario": "bilibili-lyrics",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "lyric"
+      ]
+    },
+    {
+      "scenario": "Youtube-search",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "search"
+      ]
+    },
+    {
+      "scenario": "Youtube-repeat",
+      "ms": 0,
+      "requests": 0,
+      "trace": []
+    },
+    {
+      "scenario": "Youtube-play",
+      "ms": 400,
+      "requests": 3,
+      "trace": [
+        "watch",
+        "bytes",
+        "head"
+      ]
+    },
+    {
+      "scenario": "Youtube-replay",
+      "ms": 400,
+      "requests": 3,
+      "trace": [
+        "watch",
+        "bytes",
+        "head"
+      ]
+    },
+    {
+      "scenario": "Youtube-import-play",
+      "ms": 400,
+      "requests": 3,
+      "trace": [
+        "watch",
+        "bytes",
+        "head"
+      ]
+    },
+    {
+      "scenario": "Youtube-lyrics",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "lyric"
+      ]
+    },
+    {
+      "scenario": "LRCLIB-search",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "lyric"
+      ]
+    },
+    {
+      "scenario": "LRCLIB-repeat",
+      "ms": 0,
+      "requests": 0,
+      "trace": []
+    }
+  ]
+}
