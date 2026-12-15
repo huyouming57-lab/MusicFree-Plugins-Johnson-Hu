@@ -37,19 +37,20 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
 <div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
-<h1>音乐插件 4.2.1</h1>
-<p>从原订阅更新 bilibili 和 Youtube。LRCLIB 保持 3.1.0，升级前请备份歌单。</p>
+<h1>Youtube 4.3.0</h1>
+<p>优先播放原视频。缺少媒体地址时，可从 bilibili 查找同曲。原订阅地址和歌单保持不变。</p>
 <button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
-<p>同步订阅后，确认 bilibili 和 Youtube 都是 4.2.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
+<p>同步订阅后，确认 Youtube 为 4.3.0，bilibili 为 4.2.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
 <div><strong>B 站四档兼容</strong><p>低、标准、高、超高均默认尝试完整文件，无需另外填变量。视频只提供同一档时，选超高也可能得到高档音轨。</p></div>
-<div><strong>单独设置 YouTube</strong><p>优先所选音质。若仍只有低档可用，可将 Youtube 的 <code>preferLow</code> 填为 <code>true</code>。这会同时影响该插件的播放和下载，B 站保持原档。</p></div>
+<div><strong>YouTube 缺地址时</strong><p>默认向 bilibili 搜索公开歌手和歌名。仅接受版本相符、时长相差不超过 2 秒的唯一匹配。播放和下载都可能来自 bilibili，录音可能不同。关闭请在 Youtube 插件设置中将 <code>biliFallback</code> 填为 <code>false</code>。</p></div>
 </div>
+<p>如需严格控制版本，建议关闭 App「设置 → 播放 → 播放失败时尝试更换音源」，避免系统再做宽松匹配。只想用 YouTube 时还需关闭上方插件开关。</p>
 <p class="notice">播放和下载可能包含视频。实测同一 B 站样本的低档约 30 MB，另外三档各约 88 MB。用 <code>maxMp4MB</code> 限制 B 站兼容 MP4 大小。要关闭视频回退，分别设置 B 站 <code>mp4Quality</code> 为 <code>off</code> 和 Youtube <code>allowMuxed</code> 为 <code>false</code>，可下载的文件可能减少。</p>
 <h3 id="youtube">在 YouTube 打开原视频</h3>
 <p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，外部登录不会授权 MusicFree 播放或下载。这里仅在本地识别链接。</p>
@@ -106,7 +107,7 @@ video.addEventListener("input",()=>{
 });
 const rows=[
   ["bilibili","4.2.1","四档默认尝试完整下载，可限制 MP4 大小","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.2.1","优先所选音质，可单独设置低档回退","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["Youtube","4.3.0","原视频优先，缺地址时核对同曲的歌手、版本和时长","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
 ];
 for(const [name,version,note,bg,color,icon] of rows){
