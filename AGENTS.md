@@ -18,6 +18,8 @@ node tools/sync.cjs --check && node test.cjs && node --test youtube-player.test.
 | Distinguish a search hit, access prompt, verified stream and complete download. | youtube-online.cjs and tests/full-file.cjs verify the stock first request, resumed bytes and full decode. |
 | Never label video qn or total file bandwidth as audio quality. Reject silent, oversized and mismatched files. | tests/download.test.cjs and tests/live.cjs |
 | Reuse only verified manifest-only results for at most two seconds. Preserve alternate direct qualities and respect Retry-After. | tests/manifest.test.cjs |
+| Check same-ID music responses before considering mirrors. Keep validated partial playback separate from whole-file evidence. | tests/youtube-recovery.test.cjs |
+| Reject alternate recording ambiguity, artist, edition, duration and part mismatches. Sync the embedded Bilibili transport from bilibili.js. | tests/youtube-match.test.cjs and node tools/sync.cjs --check |
 | Keep the hosted installer and all raw links aligned with main. Keep separate recording IDs across pages. | tests/release.test.cjs and tests/search.test.cjs |
 
 For a live check, run `node youtube-online.cjs` separately with axios 1.21.1 and FFmpeg installed. Report any blocked stage. Never log signed playback URLs, account data, raw responses or personal library contents.

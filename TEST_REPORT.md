@@ -1,3 +1,15 @@
+# MusicFree Android v1.0.0 · Youtube 4.3.0
+
+## 验证范围
+
+- 在修改前的 Youtube 4.2.1 上运行两组新增测试，9 项中 8 项失败。新版 65 项回归通过，包括相同 ID 的音乐页、接口参数、HEAD 503、换源禁用、同名歧义、错歌手、翻唱、现场版、时长偏差、多分 P 和限流。
+- 混合测试使用 MusicFree v1.0.0 的 JS 插件沙箱。模拟公开页面列出音轨但没有 URL。其后真实请求 bilibili，以 Blender 的公开测试片 Big Buck Bunny 验证。第一次返回两个同名同时长的候选，拒绝选曲。加入上传者核对后，唯一符合上传者条件的样本 BV1Jy1UziEvn 在标准档 5.403 秒完成取源。整文件 GET 用时 112.429 秒，87,852,504 字节。末尾 1 MiB 续传与原文件一致。FFmpeg 完整解码出 634.624 秒 AAC 双声道，约 185 kbps。包含视频。
+- 以上只证明该备用路径在公开测试片上可用。真实 YouTube 原站、其他歌曲和 Android 真机播放仍需各自验证。独立的原站测试关闭 bilibili 匹配，不能用备用结果代替原站验证。
+
+安装下文的测试依赖后，可运行 `node tools/matched-live.cjs` 复查混合测试。下载约 88 MB，不落盘。公开搜索结果随时可能变化。
+
+---
+
 # MusicFree Android v1.0.0 · 4.2.1 下载验证
 
 2026-12-14 · bilibili 4.2.1、Youtube 4.2.1、LRCLIB 3.1.0 · [插件实现](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/a4e1404c31dbdb439475cbb5ca899e5b449fb868) · [安装和回滚](README.md) · [联网复测](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/workflows/musicfree.yml)

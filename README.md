@@ -2,7 +2,7 @@
 
 适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md)
 
-## 主分支订阅 · 4.2.1 / 3.1.0
+## 主分支订阅 · Youtube 4.3.0
 
 **先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。
 
@@ -13,14 +13,14 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 | 单独安装 | 版本 | 本次变化 |
 | --- | --- | --- |
 | [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.2.1 | 默认四档兼容下载，保留视频回退开关和大小上限 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.2.1 | 核对完整文件长度，保留可用低档。可单独设置优先低档 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.0 | 优先原视频。缺地址时核对 bilibili 同曲，支持关闭 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 保持原版，支持自动取词、手动关联和时间偏移 |
 
 [手机导入页](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site) 沿用原有访问权限。无法打开时可直接使用上面的公开地址，或下载仓库中的 JS 在本地安装。平台名、原始 ID 与分 P 保持不变。其他平台仍需对应插件。
 
 ### 更新后怎么用
 
-1. 同步主分支订阅，确认两个音源插件均为 **4.2.1**。保留现有歌单和已下载文件。
+1. 同步主分支订阅，确认 **Youtube 4.3.0** 和 **bilibili 4.2.1**。保留现有歌单和已下载文件。
 2. 打开「设置」→「下载」→「下载音质」，直接选低、标准、高或超高。**取消之前失败的任务并新建下载**，避免继续使用原先的音质或残留分片。
 3. 优先用 Wi-Fi 测试一首。原版播放与下载使用同一个插件接口，四档兼容意味着播放也可能传输视频。音质是全局设置，实际码率取决于原文件。
 
@@ -38,6 +38,17 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 - 将 `maxMp4MB` 填为 `100` 可排除大于 100 MB 的兼容 MP4，留空不限。所有候选都受此上限约束。若只要纯音频，设置 `mp4Quality` 为 `off`，原版下载可能再次出现 567。
 - 插件用音轨平均码率粗分档。低于 96 kbps 为低，96 起为标准，160 起为高，256 起为超高。未知码率保守标为低，DASH 使用平台音频带宽估计。多声道的总音频码率不代表每声道质量。应用可能继续尝试其他档，插件无法在原版中弹出逐曲确认。
 - 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后执行 `node tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
+
+### Youtube 4.3.0 怎么选音源
+
+原视频优先。公开音乐页面缺少媒体地址时，插件会尝试同一视频 ID 的 YouTube Music 页面和网页播放器接口。只有媒体分段通过且长度一致时，临时的 HEAD 服务器错误才允许保留分段播放候选。播放成功仍需以实际出声为准。
+
+**默认开启 bilibili 匹配**。公开页面提供了音轨描述却没有可用地址时，插件会将公开的歌手和歌名发送至 bilibili 搜索。不会上传歌单、账号、播放记录或把 YouTube 请求头转给 bilibili。独立安装 Youtube.js 即可使用。登录验证、访问拒绝或受保护音轨不会被当成普通的缺地址结果。
+
+- 仅在歌名、歌手标注、版本和时长均符合时选用。时长相差最多 2 秒，另查分 P 再核对。多个候选中优先匹配原歌手或频道的上传者，仍有歧义就放弃。元数据相符无法保证录音相同。
+- MusicFree 共用播放和下载接口。备用音源也会用于下载，文件可能含视频，歌单仍显示原 Youtube 条目。请仅下载获授权的内容。关闭跨平台匹配请在 Youtube 插件设置中将 `biliFallback` 填为 `false`。
+- 建议在「设置 → 播放」关闭「播放失败时尝试更换音源」，避免系统在插件拒绝不确定匹配后，再跨插件模糊选歌。只接受原视频时，两个开关都需要关闭。设置变更只影响新取源，已下载文件和已开始任务不会自动替换。
+- 已装的 YTcheck 只用于旧版诊断，可以停用。无需重建歌单或安装源码补丁。需要回退时可下载 [Youtube 4.2.1](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/cc1f343439cea4af39fefe1aa211c590c47e0b44/Youtube.js)。
 
 ### YouTube 登录与下载
 
