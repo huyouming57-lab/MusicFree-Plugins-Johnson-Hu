@@ -64,7 +64,10 @@ async function request(url, data, config) {
 function json(html, name) {
   const m = new RegExp("(?:var\\s+)?" + name + "\\s*=\\s*").exec(html);
   if (!m) return;
-  const start = m.index + m[0].length;
+  return objectAt(html,m.index+m[0].length);
+}
+function objectAt(html,start) {
+  if(html[start]!=="{")return;
   let depth = 0, quoted = false, escaped = false;
   for (let i = start; i < html.length; i++) {
     const c = html[i];
@@ -168,9 +171,18 @@ function webConfig(html) {
   const clientVersion = field("INNERTUBE_CLIENT_VERSION");
   if (!clientVersion) return null;
   const visitorData = field("VISITOR_DATA");
-  const client = {clientName:"WEB",clientVersion,hl:"en",gl:"US"};
+  // Keep the locale negotiated on this same page. Never assume a country.
+  // Read only ordinary playback metadata, never execute page scripts.
+  const keyMatch=/"INNERTUBE_CONTEXT"\s*:\s*/.exec(html);
+  const context=keyMatch && objectAt(html,keyMatch.index+keyMatch[0].length);
+  const current=context && context.client || {};
+  const client = {clientName:"WEB",clientVersion};
+  const hl=current.hl||field("HL"), gl=current.gl||field("GL");
+  if(typeof hl==="string" && /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/i.test(hl))client.hl=hl;
+  if(typeof gl==="string" && /^[A-Z]{2}$/.test(gl))client.gl=gl;
+  const stamp=/"STS"\s*:\s*"?(\d{4,6})"?(?=\s*[,}])/.exec(html);
   if (visitorData) client.visitorData = visitorData;
-  return {client,key:field("INNERTUBE_API_KEY")};
+  return {client,key:field("INNERTUBE_API_KEY"),stamp:stamp?Number(stamp[1]):0};
 }
 
 function webRequest(method,config,body,timeout) {
@@ -180,6 +192,12 @@ function webRequest(method,config,body,timeout) {
     "x-youtube-client-name":"1",
     "x-youtube-client-version":client.clientVersion
   });
+  if(method==="player") {
+    headers.referer=ROOT+"/watch?v="+encodeURIComponent(body.videoId);
+    if(config.stamp)body=Object.assign({},body,{
+      playbackContext:{contentPlaybackContext:{signatureTimestamp:config.stamp}}
+    });
+  }
   if (client.visitorData) headers["x-goog-visitor-id"] = client.visitorData;
   const key = config.key ? "&key="+encodeURIComponent(config.key) : "";
   return request(ROOT+"/youtubei/v1/"+method+"?prettyPrint=false"+key,
@@ -295,7 +313,9 @@ function checkPlayer(r,id) {
       throw fail("视频页面暂时未加载完成");
     const label=["UNPLAYABLE","AGE_CHECK_REQUIRED","CONTENT_CHECK_REQUIRED","ERROR"].includes(status.status)
       ? status.status : "PLAYBACK_RESTRICTED";
-    throw stopped(label+" 当前视频无法播放");
+    const err=stopped(label+" 当前视频无法播放");
+    err.playerStatus=label;
+    throw err;
   }
   if (!r.videoDetails || r.videoDetails.videoId!==id) throw stopped("视频 ID 不匹配");
   if (!status.status && !r.videoDetails) throw fail("未收到播放器状态");
@@ -306,6 +326,52 @@ function timeLeft(end,limit) {
   const left=end-Date.now();
   if (left<150) throw fail("音源解析超时");
   return Math.min(left,limit);
+}
+
+// Keep the evidence for the original ID apart from the secondary API result.
+// A list of format descriptions is not a set of addresses.
+function missingAudio(page,muxed) {
+  if(!page || !page.playabilityStatus || page.playabilityStatus.status!=="OK")return false;
+  const v=page.videoDetails, s=page.streamingData||{};
+  if(!v || v.isPrivate || v.isLive || v.isLiveContent || v.isUpcoming || s.licenseInfos)return false;
+  const rows=[].concat(s.formats||[],s.adaptiveFormats||[]).filter(Boolean);
+  if(rows.some(f=>f.drmFamilies||f.drmTrackType||f.licenseInfos))return false;
+  return rows.some(f=>!f.url && !f.signatureCipher && !f.cipher &&
+    (/^audio\//i.test(f.mimeType) || (muxed && /^video\/mp4/i.test(f.mimeType) &&
+     (f.audioQuality||Number(f.audioSampleRate)>0||/mp4a/i.test(f.mimeType)))));
+}
+
+function missingRecord(page,status) {
+  return {videoDetails:page.videoDetails,playabilityStatus:page.playabilityStatus,
+    streamingData:{},missingStatus:status};
+}
+
+// Use only the same public Music watch page and only for a music recording.
+// No client impersonation, page script execution or cross-video search.
+async function musicWatch(id,end,muxed) {
+  const root="https://music.youtube.com";
+  let html;
+  try {
+    html=await request(root+"/watch?v="+encodeURIComponent(id),null,{
+      timeout:timeLeft(end,1450),
+      headers:Object.assign({},HEADERS,{origin:root,referer:root+"/"})
+    });
+  } catch(e) {
+    if(e.cooldown && /HTTP (401|403|429)/.test(e.message))throw e;
+    return;
+  }
+  if(typeof html!=="string")return;
+  const record=json(html,"ytInitialPlayerResponse");
+  if(!record){
+    if(/id=["']captcha-form["']/.test(html))throw accessPrompt(id,"VERIFICATION_REQUIRED");
+    return;
+  }
+  if(record.videoDetails && record.videoDetails.videoId!==id)return;
+  if(!record.playabilityStatus || record.playabilityStatus.status!=="OK"){
+    if(["LOGIN_REQUIRED","CONTENT_CHECK_REQUIRED","AGE_CHECK_REQUIRED"].includes((record.playabilityStatus||{}).status))checkPlayer(record,id);
+    return;
+  }
+  if(record.videoDetails && candidates(checkPlayer(record,id),"standard",muxed).length)return record;
 }
 
 async function readPlayer(id,end,muxed) {
@@ -325,12 +391,37 @@ async function readPlayer(id,end,muxed) {
     if (/accounts\.google\.com\/ServiceLogin/i.test(html) && !webConfig(html))
       throw accessPrompt(id,"SIGN_IN_PAGE");
   }
+  const missing=missingAudio(page,muxed);
+  if(missing && end-Date.now()>3200 && (page.videoDetails.isMusicVideo ||
+      / - Topic$/i.test(page.videoDetails.author||"") ||
+      (page.microformat && page.microformat.playerMicroformatRenderer &&
+       page.microformat.playerMicroformatRenderer.category==="Music"))) {
+    const track=await musicWatch(id,end,muxed);
+    if(track)return track;
+  }
   const config=webConfig(html);
   if (!config) {
+    if(missing)return missingRecord(page,"NO_URL");
     if (page) return page;
     throw fail("未读到视频页播放器信息");
   }
-  return checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id);
+  let reply;
+  try {
+    reply=checkPlayer(await webRequest("player",config,{videoId:id},timeLeft(end,2100)),id);
+  } catch(e) {
+    // A denied secondary format lookup must never be treated as a playable
+    // YouTube response. Preserve only public metadata for independent matching.
+    if(missing && (["ERROR","UNPLAYABLE"].includes(e.playerStatus) || !e.cooldown))
+      return missingRecord(page,e.playerStatus||"API_UNAVAILABLE");
+    throw e;
+  }
+  if(missing && !candidates(reply,"standard",muxed).length){
+    const fromApi=reply.streamingData||{};
+    const rows=[].concat(fromApi.adaptiveFormats||[],fromApi.formats||[]).filter(Boolean);
+    if(!fromApi.licenseInfos && !rows.some(f=>f.drmFamilies||f.drmTrackType||f.licenseInfos))
+      return missingRecord(page,"NO_URL");
+  }
+  return reply;
 }
 
 // Only share in-flight page loads. A transient empty result must never
@@ -359,7 +450,7 @@ function mediaHeaders(id) {
 // direct candidate also advertises the same full file without that header.
 // HEAD unsupported or indeterminate is weaker evidence: prefer a verified
 // sibling while retaining the original streaming candidate as a last resort.
-async function fullLength(f,headers,token,end,expected) {
+async function fullLength(f,headers,token,end,expected,rangeOK) {
   if(typeof http.head!=="function") return null;
   let head;
   try {
@@ -372,7 +463,8 @@ async function fullLength(f,headers,token,end,expected) {
     head=e.response;
   }
   if([401,403,429].includes(head.status)) throw httpStop(head.status,head);
-  if([405,501].includes(head.status)) return null;
+  if([405,501].includes(head.status) ||
+     (rangeOK && [500,502,503,504].includes(head.status))) return null;
   const h=head.headers || {};
   if(head.status!==200 || h["content-range"] ||
      (h["content-type"] && !/^(?:audio\/|video\/|application\/(?:octet-stream|mp4))/i.test(h["content-type"])))
@@ -418,7 +510,8 @@ async function probe(f,token,id,end) {
         Number(range[2])<=Number(range[1]) || (f.size && f.size!==Number(range[2]))))
       throw fail("媒体长度不符");
     const expected=f.size || (range ? Number(range[2]) : undefined);
-    const size=await fullLength(f,headers,token,end,expected);
+    const rangeOK=check.status===206 && range && check.data.byteLength===512;
+    const size=await fullLength(f,headers,token,end,expected,rangeOK);
     if(!mediaURL(f.url)) throw fail("音源已过期或无效");
     if(!size) headers.Range="bytes=0-";
     return {url:f.url,headers,maxAge:0,size:size||expected,fullLengthChecked:!!size,
@@ -435,6 +528,7 @@ async function resolveOnce(id,quality,end,muxed) {
     return {url:cached.url,headers:mediaHeaders(id),maxAge:0,streamOnly:true,manifestOnly:true};
   manifests.delete(key);
   const record=await player(id,end,muxed);
+  if(record.missingStatus)throw accessPrompt(id,"NO_MEDIA_URL");
   const groups=candidates(record,quality,muxed);
   if (!groups.length) {
     const s=record.streamingData || {};
