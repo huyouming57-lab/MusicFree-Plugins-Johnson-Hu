@@ -2,6 +2,8 @@
 
 适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md) · [一键测试与版本对比](VERIFICATION.md)
 
+遇到转圈、跳歌、下载失败或歌词问题，可单独安装 [MusicFree Doctor · 手机自检与反馈](DOCTOR.md)。单曲搜索 `check`，切到 `Doctor`，点首行右侧「⋯」→「专辑」复制报告。它不在三插件订阅内。
+
 ## 主分支订阅 · bilibili 和 Youtube 4.3.2
 
 **先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。

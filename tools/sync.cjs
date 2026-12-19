@@ -45,3 +45,5 @@ save("Youtube",yt);
 const first=b.includes("/* Unihan") ? "/* Unihan" : "function fold";
 save("bilibili",b.slice(0,b.indexOf(first))+yt.slice(yt.indexOf("/* Unihan"),yt.indexOf("module.exports ="))
   .replace("http.get(","axios.get(")+b.slice(b.indexOf("module.exports =")));
+
+require("./build-doctor.cjs");

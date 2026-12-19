@@ -60,7 +60,7 @@ function upstream(tmp) {
   try {
     return Object.assign(
       {},
-      ...["plugin/sandbox", "download/transfer/source", "lyric/parser"].map((f) =>
+      ...["plugin/sandbox", "plugin/normalizer", "download/transfer/source", "lyric/parser"].map((f) =>
         require(path.join(tmp, "core", f + ".ts")),
       ),
     );
@@ -240,4 +240,4 @@ if (require.main === module)
     console.error(e);
     process.exitCode = 1;
   });
-module.exports = { prepare };
+module.exports = { prepare, upstream };

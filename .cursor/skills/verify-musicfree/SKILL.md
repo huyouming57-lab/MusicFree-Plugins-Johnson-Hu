@@ -5,7 +5,7 @@ description: 验证 MusicFree Android 插件的公开 JS 接口和订阅安装�
 
 # 验证 MusicFree 插件
 
-先读 [功能地图](features/README.md)。按涉及的入口逐一验收。仓库交付的是三个独立插件和安装页。这里驱动它们的公开接口，Android 设备检查单独记录。
+先读 [功能地图](features/README.md)。按涉及的入口逐一验收。仓库交付的是三个订阅插件、可单独安装的 Doctor 和安装页。这里驱动它们的公开接口，Android 设备检查单独记录。
 
 ## Launch
 
