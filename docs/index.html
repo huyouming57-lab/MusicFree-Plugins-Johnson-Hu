@@ -37,15 +37,15 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
 <div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
-<h1>音乐插件 4.3.2</h1>
-<p>加快重复搜索和短时间内的复播，保留原订阅、歌单和音质设置。Youtube 缺地址时仍可匹配 bilibili 同曲。</p>
-<button id="copy">复制订阅地址</button><a href="#install">如何导入</a></div>
+<h1>MusicFree 插件站</h1>
+<p>一次导入 bilibili、Youtube、LRCLIB 和 Audiomack。已有三款订阅？只需在下方单独安装 Audiomack。</p>
+<button id="copy">复制四款订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
-<p>同步订阅后，确认 Youtube 和 bilibili 都为 4.3.2。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
+<p>下列设置适用于 Youtube 和 bilibili 4.3.2。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
 <div><strong>B 站四档兼容</strong><p>低、标准、高、超高均默认尝试完整文件，无需另外填变量。视频只提供同一档时，选超高也可能得到高档音轨。</p></div>
 <div><strong>YouTube 缺地址时</strong><p>默认向 bilibili 搜索公开歌手和歌名。仅接受版本相符、时长相差不超过 2 秒的唯一匹配。播放和下载都可能来自 bilibili，录音可能不同。关闭请在 Youtube 插件设置中将 <code>biliFallback</code> 填为 <code>false</code>。</p></div>
@@ -61,8 +61,8 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h2>安装与验证</h2>
 <section id="install">
 <details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>备份歌单，复制上方的订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。已订阅主分支的用户直接同步即可。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/dc78160f48b2bc02860a1bfafcab46d31aba68de">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
-<button id="stable">复制主分支订阅地址</button></details>
+<ol><li>复制页面顶部的四款订阅地址。只需要 bilibili、Youtube 和 LRCLIB 时，使用下方的原三款订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。粘贴后确认安装。也可以在「订阅源管理」中添加地址，方便日后同步。原三款订阅不会自动添加 Audiomack。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/dc78160f48b2bc02860a1bfafcab46d31aba68de">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
+<button id="stable">复制原三款订阅地址</button></details>
 <details><summary>哪些功能已经验证？</summary><p>四档选源、完整解码和歌词跳转均有模拟测试。在线报告单独记录各平台的实测结果。测试服务器可能遇到 YouTube 真人验证，手机实际出声和断网复播仍需在设备上确认。</p>
 <p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
 <details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
@@ -82,7 +82,7 @@ async function copy(url){
     timer=setTimeout(()=>notice.textContent="",2300);
   }catch{window.prompt("请长按复制链接",url)}
 }
-document.querySelector("#copy").onclick=()=>copy(release+"plugins.json");
+document.querySelector("#copy").onclick=()=>copy(release+"plugins-4.json");
 document.querySelector("#stable").onclick=()=>copy(release+"plugins.json");
 const video=document.querySelector("#video"), openVideo=document.querySelector("#openVideo");
 function officialId(text){
@@ -108,15 +108,17 @@ video.addEventListener("input",()=>{
 const rows=[
   ["bilibili","4.3.2","复用排序结果，减少复播时的索引请求","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
   ["Youtube","4.3.2","加快搜索页解析，复播前重新验证音频","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
-  ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>']
+  ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>'],
+  ["Audiomack","0.1.1","原版插件，支持歌曲、专辑、歌单和歌手搜索","#fff1d6","#a95a00",'<path d="M2 16h3l2-7 3 12 4-17 3 20 3-13 2 5h4"/>',"Audiomack_0.1.1_12thNOV2026.js"]
 ];
-for(const [name,version,note,bg,color,icon] of rows){
+for(const [name,version,note,bg,color,icon,file=name+".js"] of rows){
   const row=document.createElement("article");
   row.className="row";
-  row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+release+name+'.js">下载 JS</a></div>';
-  row.querySelector("button").onclick=()=>copy(release+name+".js");
+  if(name==="Audiomack") row.id="audiomack";
+  row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+release+file+'">下载 JS</a></div>';
+  row.querySelector("button").onclick=()=>copy(release+file);
   row.querySelector("button").setAttribute("aria-label","复制 "+name+" 链接");
-  row.querySelector("a").setAttribute("aria-label","下载 "+name+".js");
+  row.querySelector("a").setAttribute("aria-label","下载 "+file);
   document.querySelector("#list").appendChild(row);
 }
 </script>

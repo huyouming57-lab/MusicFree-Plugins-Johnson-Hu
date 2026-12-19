@@ -3,7 +3,9 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
 const vm=require("node:vm");
-const list=require("../plugins.json");
+const list=require("../plugins-4.json");
+const standard=require("../plugins.json");
+const original="Audiomack_0.1.1_12thNOV2026.js";
 const base="https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/";
 function site() {
   const html=fs.readFileSync(process.env.MUSICFREE_PAGE||path.join(__dirname,"../docs/index.html"),"utf8");
@@ -24,19 +26,29 @@ function site() {
 }
 test("both subscriptions, standalone downloads and copy links match the released versions",async()=>{
   const {elements,rows,values}=site();
+  assert.equal(standard.plugins.length,3);
+  assert.equal(list.plugins.length,4);
+  assert.deepEqual(list.plugins.slice(0,3),standard.plugins);
+  assert.equal(list.plugins[3].name,"Audiomack");
+  assert.equal(list.plugins[3].version,"0.1.1");
+  const originalBytes=fs.readFileSync(path.join(__dirname,"..",original));
+  assert.equal(require("node:crypto").createHash("sha256").update(originalBytes).digest("hex"),
+    "f18cf26d90d8a4c6a895a185a6d58dc8f820f16ad5915a6f828d4385a6a1a4df");
+  if(process.env.MUSICFREE_PAGE)assert.deepEqual(require(path.join(path.dirname(process.env.MUSICFREE_PAGE),"plugins-4.json")),list);
   assert.equal(rows.length,list.plugins.length);
   for(const key of ["#copy","#stable"]) await elements[key].onclick();
   for(const [i,p] of list.plugins.entries()){
     const row=rows[i];
-    assert.equal(p.url,base+p.name+".js");
+    const file=i===3?original:p.name+".js";
+    assert.equal(p.url,base+file);
     assert(row.innerHTML.includes(p.name+"<small>v"+p.version+"<"));
-    const target=process.env.MUSICFREE_PAGE?p.name+".js":p.url;
+    const target=process.env.MUSICFREE_PAGE?file:p.url;
     assert(row.innerHTML.includes('download href="'+target+'"'));
     if(process.env.MUSICFREE_PAGE)assert(fs.readFileSync(path.join(path.dirname(process.env.MUSICFREE_PAGE),target))
       .equals(fs.readFileSync(path.join(__dirname,"..",target))));
     await row.querySelector("button").onclick();
   }
-  assert.deepEqual(values,[base+"plugins.json",base+"plugins.json",...list.plugins.map(p=>p.url)]);
+  assert.deepEqual(values,[base+"plugins-4.json",base+"plugins.json",...list.plugins.map(p=>p.url)]);
 });
 test("official handoff drops tracking parameters and clears the previous link on invalid input",()=>{
   const {elements}=site(),field=elements["#video"],link=elements["#openVideo"];

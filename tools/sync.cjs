@@ -47,3 +47,15 @@ save("bilibili",b.slice(0,b.indexOf(first))+yt.slice(yt.indexOf("/* Unihan"),yt.
   .replace("http.get(","axios.get(")+b.slice(b.indexOf("module.exports =")));
 
 require("./build-doctor.cjs");
+
+// Preserve the three-plugin feed and the original Audiomack bytes.
+const standard=JSON.parse(fs.readFileSync("plugins.json","utf8"));
+const expanded={name:"MusicFree · Johnson Hu + Audiomack",plugins:[...standard.plugins,{
+  name:"Audiomack",version:"0.1.1",author:"Johnson Hu",
+  url:new URL("Audiomack_0.1.1_12thNOV2026.js",standard.plugins[0].url).href
+}]};
+const targetFeed="plugins-4.json";
+const feedText=JSON.stringify(expanded,null,2)+"\n";
+if(check){
+  if(fs.readFileSync(targetFeed,"utf8")!==feedText)throw Error("Run node tools/sync.cjs to refresh "+targetFeed);
+}else fs.writeFileSync(targetFeed,feedText);
