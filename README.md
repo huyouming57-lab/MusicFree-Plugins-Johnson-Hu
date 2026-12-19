@@ -2,7 +2,7 @@
 
 适用于 [MusicFree Android v1.0.0](https://github.com/maotoumao/MusicFree/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md) · [测试报告](TEST_REPORT.md) · [一键测试与版本对比](VERIFICATION.md)
 
-## 主分支订阅 · bilibili 和 Youtube 4.3.1
+## 主分支订阅 · bilibili 和 Youtube 4.3.2
 
 **先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。
 
@@ -12,21 +12,25 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 | 单独安装 | 版本 | 本次变化 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.3.1 | 缩短取源等待，复播时重新验证文件 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.1 | 并行核对媒体与文件头，减少链接导入后的重复请求 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.3.2 | 复用搜索排序，减少单分 P 链接取源和复播请求 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.2 | 加快搜索页解析，减少短时复播和缺地址时的等待 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 保持原版，支持自动取词、手动关联和时间偏移 |
 
 [手机导入页](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site) 沿用原有访问权限。无法打开时可直接使用上面的公开地址，或下载仓库中的 JS 在本地安装。平台名、原始 ID 与分 P 保持不变。其他平台仍需对应插件。
 
 ### 更新后怎么用
 
-1. 同步主分支订阅，确认 **Youtube 和 bilibili 都为 4.3.1**。保留现有歌单和已下载文件。
+1. 同步主分支订阅，确认 **Youtube 和 bilibili 都为 4.3.2**。保留现有歌单和已下载文件。
 2. 打开「设置」→「下载」→「下载音质」，直接选低、标准、高或超高。**取消之前失败的任务并新建下载**，避免继续使用原先的音质或残留分片。
 3. 优先用 Wi-Fi 测试一首。原版播放与下载使用同一个插件接口，四档兼容意味着播放也可能传输视频。音质是全局设置，实际码率取决于原文件。
 
-### 4.3.1 响应速度
+### 4.3.2 响应速度
 
-同步订阅后自动生效，音质、视频回退和同曲匹配沿用已有设置。两端复用大小写或多余空格不同的相同搜索，视频 ID 仍区分大小写。网络较慢时会提前查询一个备用描述，可能增加少量请求。不会预下载整首歌。缓存只在内存中短暂保留，播放前仍检查媒体。实测条件和两轮数据见[测试报告](TEST_REPORT.md)。
+无需更改设置。两个插件都能复用全角与半角英文字母、数字不同的相同关键词。直接视频 ID 保持大小写，原歌单、四档音质和替代源开关不变。
+
+- B 站复用已经排好序的搜索结果。导入单分 P 链接后，十秒内可复用核对过的分 P 号。纯音频响应较慢时，可能多发一次同分 P 兼容文件的 HEAD 和首段请求，要求最多 8 KiB。复播仍检查文件头和首段，只有强 ETag 等信息一致才复用已验证的音轨索引。
+- YouTube 加快了大页面解析。首选纯音频已通过完整长度和媒体探测、有明确过期时间时，同一音质六秒内可复用一次地址信息。仍发起新的 HEAD 与分段验证。遇到访问限制会停止，地址失效则重新读视频页。音乐页较慢时会更早查询同一视频的网页播放器，可能增加一次请求。
+- 缓存只在内存中保留。首次联网搜索、取源和手机开始出声所需时间仍受网络、平台和播放器影响。[查看实测和模拟数据](TEST_REPORT.md)
 
 ### B 站
 
@@ -64,7 +68,7 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 ### 回滚与可选补丁
 
-暂停订阅同步，备份后从[固定基线 4.2.0](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/0ffd25d37ab8577410021f013cd0a17cb93ff451)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
+暂停订阅同步，备份后从[上一版 4.3.1](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/dc78160f48b2bc02860a1bfafcab46d31aba68de)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
 
 [下载首请求及拖动](MusicFree-v1.0.0-download.patch) · [安全续传与仅清单提前结束](MusicFree-v1.0.0-safe-resume.patch) · [打开 YouTube 原视频](MusicFree-v1.0.0-youtube-open.patch)
 

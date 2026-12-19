@@ -18,6 +18,9 @@ const restrictions = new Map();
 const manifests = new Map();
 // Direct-ID lookup -> first playback only. Never reuse a failed media probe.
 const imported = new Map();
+// At most one short-lived, verified audio description per video. Never
+// cache player pages here, probe results, user settings or response headers.
+const replayAudio = new Map();
 
 function fail(message) {
   return new Error("YouTube：" + message);
@@ -66,7 +69,20 @@ async function request(url, data, config) {
 function json(html, name) {
   const m = new RegExp("(?:var\\s+)?" + name + "\\s*=\\s*").exec(html);
   if (!m) return;
-  return objectAt(html,m.index+m[0].length);
+  const start=m.index+m[0].length;
+  // A single assignment is common on large watch and search pages. Let
+  // JSON.parse scan the data once. Multiple statements still use the
+  // quote-aware scanner, and no script on the page is ever executed.
+  if(html[start]==="{"){
+    let end=html.indexOf("</script>",start);
+    if(end<0)end=html.length;
+    while(end>start && /\s/.test(html[end-1]))end--;
+    if(html[end-1]===";")end--;
+    if(html[end-1]==="}") {
+      try{return JSON.parse(html.slice(start,end));}catch(_){}
+    }
+  }
+  return objectAt(html,start);
 }
 function objectAt(html,start) {
   if(html[start]!=="{")return;
@@ -155,6 +171,7 @@ function firstUsable(pair, probe, client) {
 // MusicFree may retry each quality after an access refusal. A brief per-video
 // cooldown prevents repeating the same request for every quality.
 function rememberBlock(id, error) {
+  replayAudio.delete(id);
   imported.delete(id+":true");
   imported.delete(id+":false");
   const prior=restrictions.get(id);
@@ -189,7 +206,7 @@ function webConfig(html) {
   return {client,key:field("INNERTUBE_API_KEY"),stamp:stamp?Number(stamp[1]):0};
 }
 
-function webRequest(method,config,body,timeout) {
+function webRequest(method,config,body,timeout,cancelToken) {
   const client = config.client;
   const headers = Object.assign({},HEADERS,{
     "content-type":"application/json",
@@ -205,7 +222,7 @@ function webRequest(method,config,body,timeout) {
   if (client.visitorData) headers["x-goog-visitor-id"] = client.visitorData;
   const key = config.key ? "&key="+encodeURIComponent(config.key) : "";
   return request(ROOT+"/youtubei/v1/"+method+"?prettyPrint=false"+key,
-    Object.assign({},body,{context:{client}}),{headers,timeout});
+    Object.assign({},body,{context:{client}}),{headers,timeout,cancelToken});
 }
 
 // Downloads and playback share the app-wide quality setting. A local
@@ -234,6 +251,7 @@ function mediaURL(raw) {
 
 function directURL(format) {
   if (format.url) return mediaURL(format.url);
+  if (!format.signatureCipher && !format.cipher) return null;
   const fields = new URL("https://invalid.local/?" + (format.signatureCipher || format.cipher || "")).searchParams;
   if (fields.get("s")) return null;
   const url = mediaURL(fields.get("url"));
@@ -398,8 +416,9 @@ async function readPlayer(id,end,muxed) {
   }
   const missing=missingAudio(page,muxed);
   const config=webConfig(html);
-  let pending;
-  const api=()=>webRequest("player",config,{videoId:id},timeLeft(end,2100));
+  let pending,token,denied;
+  const api=()=>webRequest("player",config,{videoId:id},timeLeft(end,2100),token && token.token)
+    .then(reply=>checkPlayer(reply,id));
   if(missing && end-Date.now()>3200 && (page.videoDetails.isMusicVideo ||
       / - Topic$/i.test(page.videoDetails.author||"") ||
       (page.microformat && page.microformat.playerMicroformatRenderer &&
@@ -409,12 +428,24 @@ async function readPlayer(id,end,muxed) {
     let timer;
     if(config)timer=setTimeout(()=>{
       if(end-Date.now()<450)return;
+      token=http.CancelToken && http.CancelToken.source();
       pending=Promise.resolve().then(api);
-      pending.catch(()=>{});
-    },220);
+      pending.catch(e=>{
+        if(e.cooldown && !["ERROR","UNPLAYABLE"].includes(e.playerStatus))denied=e;
+      });
+    },100);
     let track;
-    try{track=await musicWatch(id,end,muxed);}finally{clearTimeout(timer);}
-    if(track)return track;
+    try {
+      track=await musicWatch(id,end,muxed);
+    } catch(e) {
+      if(token)token.cancel("music-refused");
+      throw e;
+    } finally {clearTimeout(timer);}
+    if(denied)throw denied;
+    if(track){
+      if(token)token.cancel("music-ready");
+      return track;
+    }
   }
   if (!config) {
     if(missing)return missingRecord(page,"NO_URL");
@@ -423,7 +454,7 @@ async function readPlayer(id,end,muxed) {
   }
   let reply;
   try {
-    reply=checkPlayer(await (pending||api()),id);
+    reply=await (pending||api());
   } catch(e) {
     // A denied secondary format lookup must never be treated as a playable
     // YouTube response. Preserve only public metadata for independent matching.
@@ -444,6 +475,7 @@ async function readPlayer(id,end,muxed) {
 // become the source for the next attempt. This also keeps stale links out
 // of native playback recovery when the server invalidates a media URL.
 function player(id,end,muxed) {
+  replayAudio.delete(id);
   const block=restrictions.get(id);
   if (block && block.until>Date.now()) throw block.error;
   restrictions.delete(id);
@@ -894,6 +926,7 @@ function biliProvider(){
     throw new Error("Bilibili：缺少明确的 BV 或 AV 编号，保留原曲等待手动确认");
   }
 
+  const importedPart=new Map();
   async function partId(item, end) {
     const id = String(item.id || "");
     if(item.page!=null && item.p!=null && Number(item.page)!==Number(item.p))
@@ -908,6 +941,11 @@ function biliProvider(){
         if(!part || String(part.cid)!==String(item.cid)) throw new Error("Bilibili：分 P 编号冲突");
       }
       return item.cid;
+    }
+    if(item.page==null && item.p==null && id===item.bvid){
+      const hint=importedPart.get(id);
+      if(hint && hint.until>Date.now())return hint.cid;
+      importedPart.delete(id);
     }
     const list = await pages(item, end);
     if (/^\d+$/.test(id) && id !== String(item.aid)) {
@@ -1024,8 +1062,25 @@ function biliProvider(){
     if(failed)throw failed.error;
     return pair.map(x=>x.value);
   }
-  async function inspectMp4(url, headers, size, end) {
-    let start=-1, view, reads=0, boxes=0;
+  // Keep the first bounded probe independent of subsequent MP4 index reads.
+  function firstBlock(url,headers,size,end) {
+    const token=axios.CancelToken && axios.CancelToken.source();
+    return checkedPair(
+      ()=>axios.head(url,{headers:Object.assign({},headers,{"Accept-Encoding":"identity"}),timeout:remaining(end,1800)}),
+      ()=>axios.get(url,{
+        headers:Object.assign({},headers,{Range:"bytes=0-"+Math.min(8191,size-1),"Accept-Encoding":"identity"}),
+        timeout:remaining(end,1700),responseType:"arraybuffer",maxContentLength:8192,
+        cancelToken:token && token.token,
+        onDownloadProgress:e=>{if(token && e.loaded>8192)token.cancel("probe-limit");}
+      }));
+  }
+
+  function strongTag(headers){
+    const tag=headers && (headers.etag || headers.ETag);
+    return typeof tag==="string" && /^"[\x21\x23-\x7e]{1,256}"$/.test(tag)?tag:null;
+  }
+  async function inspectMp4(url, headers, size, end, preview, previous) {
+    let start=-1, view, reads=0, boxes=0, tag;
     async function read(at,n) {
       if(at<0 || at+n>size || n>8192) throw new Error("MP4 索引越界");
       if (!view || at<start || at+n>start+view.byteLength) {
@@ -1037,13 +1092,17 @@ function biliProvider(){
         });
         let r;
         if(reads===1){
-          const [head,first]=await checkedPair(
-            ()=>axios.head(url,{headers,timeout:remaining(end,1800)}),fetchRange);
+          const [head,first]=await (preview && preview.url===url && preview.size===size
+            ? preview.task : firstBlock(url,headers,size,end));
           if (head.status!==200 || Number(head.headers["content-length"])!==size ||
               !/^(?:video\/mp4|audio\/mp4|application\/(?:mp4|octet-stream))\b/i.test(head.headers["content-type"]||""))
             throw new Error("MP4 文件头与预期不符");
+          tag=strongTag(head.headers);
           r=first;
         }else r=await fetchRange();
+        const currentTag=strongTag(r.headers);
+        if(tag && currentTag && tag!==currentTag)throw new Error("MP4 分段版本不一致");
+        if(!currentTag)tag=null;
         if (r.status!==206 || r.headers["content-range"]!=="bytes "+at+"-"+last+"/"+size ||
             !r.data || r.data.byteLength!==last-at+1) throw new Error("MP4 分段不完整");
         start=at;
@@ -1083,7 +1142,13 @@ function biliProvider(){
       return audio ? {bitrate:null,channels:null,seconds} : null;
     }
     const pos=await read(0,8);
-    return view.getUint32(pos+4)===0x66747970 ? walk(0,size,0) : null;
+    if(view.getUint32(pos+4)!==0x66747970)return {};
+    // Distant audio indexes can be reused only for the same representation.
+    // Both the fresh HEAD and initial range must confirm the same strong ETag.
+    if(tag && previous && previous.tag===tag && previous.url===url &&
+        previous.size===size && previous.until>Date.now())return {track:previous.track,tag};
+    const track=await walk(0,size,0);
+    return {track,tag};
   }
 
   function source(url,headers,size,track,extra) {
@@ -1107,10 +1172,7 @@ function biliProvider(){
       return data(await get("/x/player/playurl",args,undefined,Math.min(end,Date.now()+2600)),"兼容下载");
     });
   }
-  async function progressive(params,cid,headers,end,qn,limit,early) {
-    const key=fileKey(params,cid,qn);
-    const previous=verifiedFiles.get(key);
-    const result=await (early || fileMeta(params,cid,end,qn));
+  function fileDetails(result,cid,limit) {
     const parts=result.durl;
     if ((result.cid && String(result.cid)!==String(cid)) || result.is_drm || result.drm_tech_type)
       throw new Error("Bilibili：分 P 不符或内容受保护");
@@ -1123,14 +1185,21 @@ function biliProvider(){
       throw incompatible("文件长度不符");
     if(size>limit) throw incompatible("MP4 约 "+Math.ceil(size/1e6)+" MB，超过 maxMp4MB 限制");
     const urls=audioUrls({baseUrl:part.url,backup_url:part.backup_url}).filter(trustedMedia);
+    return {urls,size,ms};
+  }
+
+  async function progressive(params,cid,headers,end,qn,limit,early) {
+    const key=fileKey(params,cid,qn);
+    const previous=verifiedFiles.get(key);
+    const result=await (early ? early.meta : fileMeta(params,cid,end,qn));
+    const {urls,size,ms}=fileDetails(result,cid,limit);
     for (const url of urls.slice(0,2)) {
       try {
-        const track=await inspectMp4(url,headers,size,end);
+        const proof=previous && previous.result===result ? previous : null;
+        const {track,tag}=await inspectMp4(url,headers,size,end,early && early.preview,proof);
         if(!track || (track.seconds && Math.abs(track.seconds*1000-ms)>2200)) continue;
-        if(!previous || previous.result!==result){
-          if(verifiedFiles.size>=24)verifiedFiles.delete(verifiedFiles.keys().next().value);
-          verifiedFiles.set(key,{result,url,until:Date.now()+12000});
-        }
+        if(!verifiedFiles.has(key) && verifiedFiles.size>=24)verifiedFiles.delete(verifiedFiles.keys().next().value);
+        verifiedFiles.set(key,{result,url,size,tag,track,until:proof?proof.until:Date.now()+12000});
         return source(url,headers,size,track,{requestedQn:qn,returnedQn:result.quality||null,
           container:result.format,includesVideo:true});
       } catch (e) {
@@ -1180,26 +1249,44 @@ function biliProvider(){
     const playbackHeaders = {"User-Agent":headers["user-agent"],
       Referer:"https://www.bilibili.com/video/"+(params.bvid || "av"+params.aid)+"/"};
     let timer,early;
+    // A slow DASH lookup may already have started one MP4 description.
+    // Only after checking the DASH response and giving its audio HEAD a
+    // head start, overlap one HEAD + at most 8 KiB on the same part.
+    function warmFile(){
+      if(!early)return;
+      let active=true;
+      const wait=setTimeout(()=>{
+        early.meta.then(result=>{
+          if(!active || end-Date.now()<2000)return;
+          const {urls,size}=fileDetails(result,cid,options.limit);
+          if(!urls.length)return;
+          const url=urls[0],task=firstBlock(url,playbackHeaders,size,end);
+          early.preview={url,size,task};
+          task.catch(()=>{}); // consumed if needed, never retry speculatively
+        }).catch(()=>{});
+      },60);
+      return ()=>{active=false;clearTimeout(wait);};
+    }
     const singleFile=()=>{
       clearTimeout(timer);
       return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early);
     };
     if(options.active && quality==="low") return singleFile();
     // Give pure audio a head start. For a slow lookup, overlap exactly one
-    // file description (no video data) with the remaining audio checks.
+    // file description. warmFile requires a validated DASH response first.
     if(options.active && end-Date.now()>1200){
       timer=setTimeout(()=>{
         if(end-Date.now()<450)return;
-        early=fileMeta(params,cid,end,quality==="super"?80:64);
-        early.catch(()=>{}); // joined only if the alternate is needed
+        early={meta:fileMeta(params,cid,end,quality==="super"?80:64)};
+        early.meta.catch(()=>{}); // joined only if the alternate is needed
       },180);
     }
     try{
-      return await preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile);
+      return await preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile,warmFile);
     }finally{clearTimeout(timer);}
   }
   const completeChoice=new Map();
-  async function preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile) {
+  async function preferredAudio(params,cid,playbackHeaders,quality,end,options,singleFile,warmFile) {
     const args = Object.assign({}, params, {cid,fnval:16,fnver:0,fourk:1});
     const metaKey = "play:"+JSON.stringify(args);
     let result;
@@ -1247,7 +1334,12 @@ function biliProvider(){
         for(const url of native ? [native] : []) {
           if(end-Date.now()<4500) break;
           try {
-            const head=await axios.head(url,{headers:playbackHeaders,timeout:remaining(end,850)});
+            const stop=warmFile();
+            let head;
+            try {
+              head=await axios.head(url,{headers:playbackHeaders,timeout:remaining(end,850)});
+            } finally { if(stop)stop(); }
+            if(head.status===567)rangeOnly=true;
             const size=Number(head.headers["content-length"]);
             if(head.status!==200 || !Number.isSafeInteger(size) || size<512 ||
                 !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(head.headers["content-type"]||"")) continue;
@@ -1261,6 +1353,9 @@ function biliProvider(){
           } catch(e) {
             if(e.response && [401,403,412,429].includes(e.response.status)) throw e;
             if(e.response && e.response.status===567)rangeOnly=true;
+            // A slow HEAD should not hold up the very next replay of an
+            // independently verified file. Retry audio after three seconds.
+            else if(!e.response && /timeout|超时|ECONNABORTED|ETIMEDOUT/i.test(e.code||e.message))rangeOnly="timeout";
           }
         }
       }
@@ -1269,7 +1364,7 @@ function biliProvider(){
         const file=await singleFile();
         if(rangeOnly && !direct){
           if(completeChoice.size>=24)completeChoice.delete(completeChoice.keys().next().value);
-          completeChoice.set(choiceKey,{dash:result,url:file.url,until:Date.now()+10000});
+          completeChoice.set(choiceKey,{dash:result,url:file.url,until:Date.now()+(rangeOnly==="timeout"?3000:10000)});
         }
         return direct && (!file.audioInfo.bitrate || direct.audioInfo.bitrate>=file.audioInfo.bitrate*0.95) ? direct : file;
       } catch(e) {
@@ -1377,14 +1472,47 @@ async function resolveRelated(record,quality,end,muxed) {
   }
 }
 
+function saveReplay(id,quality,muxed,record,first,src) {
+  // Retain only the first-choice, fully verified public audio with an
+  // explicit expiry. No alternate recordings, streams or video fallbacks.
+  const v=record.videoDetails;
+  if(!src.fullLengthChecked || first.kind!=="audio" || first.url!==src.url ||
+     !v || v.videoId!==id || v.isPrivate || v.isUnlisted || v.isLive || v.isLiveContent ||
+     v.isUpcoming || (record.playabilityStatus||{}).status!=="OK" ||
+     (record.streamingData||{}).licenseInfos || restrictions.has(id) ||
+     (record.microformat && record.microformat.playerMicroformatRenderer &&
+       record.microformat.playerMicroformatRenderer.isUnlisted))return;
+  const u=mediaURL(first.url);
+  if(!u)return;
+  const expires=u.searchParams.get("expire") || (u.pathname.match(/\/expire\/(\d+)/)||[])[1];
+  if(!/^\d+$/.test(expires||"") || Number(expires)*1000<=Date.now()+36000)return;
+  if(replayAudio.size>=8)replayAudio.delete(replayAudio.keys().next().value);
+  replayAudio.set(id,{quality,muxed,until:Date.now()+6000,file:Object.assign({},first,{size:src.size})});
+}
+
 async function resolveOnce(id,quality,end,muxed) {
   const key=id+":"+muxed;
+  const recentAudio=replayAudio.get(id);
+  replayAudio.delete(id);
   const cached=manifests.get(key);
   if(cached && cached.until>Date.now() && mediaURL(cached.url))
     return {url:cached.url,headers:mediaHeaders(id),maxAge:0,streamOnly:true,manifestOnly:true};
   manifests.delete(key);
   const ready=imported.get(key);
   imported.delete(key);
+  if(!ready && recentAudio && recentAudio.quality===quality && recentAudio.muxed===muxed &&
+      recentAudio.until>Date.now() && mediaURL(recentAudio.file.url)) {
+    try {
+      const token=http.CancelToken && http.CancelToken.source();
+      const checked=await probe(recentAudio.file,token,id,end);
+      const block=restrictions.get(id);
+      if(block && block.until>Date.now())throw block.error;
+      if(checked.fullLengthChecked)return checked;
+    } catch(e) {
+      if(e.cooldown)throw e;
+    }
+    // A changed file or a transient error needs a fresh watch page now.
+  }
   const record=ready && ready.until>Date.now() &&
     (ready.page.missingStatus || candidates(ready.page,quality,muxed).length)
     ? ready.page : await player(id,end,muxed);
@@ -1426,7 +1554,11 @@ async function resolveOnce(id,quality,end,muxed) {
     if(unconfirmed) return unconfirmed;
     throw fail("音源探测失败");
   }
-  if(groups.some(g=>g.some(f=>f.kind==="audio" || f.kind==="video"))) return choose();
+  if(groups.some(g=>g.some(f=>f.kind==="audio" || f.kind==="video"))){
+    const src=await choose();
+    if(!ready)saveReplay(id,quality,muxed,record,groups[0][0],src);
+    return src;
+  }
   const url=await shared("manifest:"+key,0,async()=>{
     const result=await choose();
     if(!mediaURL(result.url)) throw fail("音源已过期或无效");
@@ -1568,7 +1700,7 @@ async function search(query, page, type) {
     catch (e) { if (!/^[a-z]{11}$/i.test(query) || !/UNPLAYABLE|不存在/.test(e.message)) throw e; }
   }
 
-  query=query.replace(/\s+/g," ");
+  query=searchText(query);
   const keyword=query.toLowerCase();
   let s = searches.get(keyword);
   if (!s || s.until < Date.now()) {
@@ -1582,7 +1714,7 @@ async function search(query, page, type) {
     const previous = p>1 && s.pages[p-1];
     if (p>1 && (!previous || !previous.next)) return { isEnd:true,data:[] };
     s.pages[p] = await shared("page:"+JSON.stringify([keyword,p]),0,async () => {
-      let result;
+      let result,firstPage;
 
       if (p === 1) {
         const html = await request(
@@ -1590,7 +1722,7 @@ async function search(query, page, type) {
         );
         if (typeof html !== "string") throw fail("搜索页面异常");
 
-        s.config = webConfig(html);
+        firstPage=html;
         result = json(html, "ytInitialData");
         if (!result) throw fail("没有读取到搜索结果，可能需要网站访问验证");
       } else {
@@ -1599,6 +1731,7 @@ async function search(query, page, type) {
         result = await webRequest("search",s.config,{continuation:token},6500);
       }
       const parsed = parseSearch(result);
+      if(firstPage && parsed.next)s.config=webConfig(firstPage);
       const prior = new Set();
       for (let n=1;n<p;n++) for (const row of s.pages[n].data) prior.add(row.id);
       parsed.data = ordered(query,parsed.data.filter(row=>!prior.has(row.id)));
@@ -1722,6 +1855,13 @@ function fold(s) {
   s = simplify(s);
   return (s.normalize ? s.normalize("NFKC") : s).toLowerCase()
     .replace(/[\s\-‐–—_.:·・"'!?,，。！？、【】「」『』《》()（）[\]\/|]+/g, "");
+}
+
+// Normalize equivalent keyboard widths only for keyword searches.
+// The case and spelling of direct IDs and URLs are checked before this.
+function searchText(s) {
+  return s.replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))
+    .replace(/\s+/g," ");
 }
 
 function variants(s) {
@@ -1944,7 +2084,7 @@ module.exports = {
   platform: "Youtube",
   description: "优先原视频。缺地址时可从 bilibili 匹配同曲播放或下载，可能含视频。关闭请填 biliFallback=false。登录或验证请用官方入口，外部登录不会授权插件。",
   author: "Johnson Hu",
-  version: "4.3.1",
+  version: "4.3.2",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",

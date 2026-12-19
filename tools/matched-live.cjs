@@ -5,6 +5,8 @@ const http=require("axios");
 const fs=require("node:fs");
 const path=require("node:path");
 const {fullFile}=require("../tests/full-file.cjs");
+// This film has multiple same-length uploads with identical display titles.
+// Supply the credit separately. A title dash denotes artist - song to MusicFree.
 const id="testVid430a";
 const code=fs.readFileSync(path.join(__dirname,"../Youtube.js"),"utf8");
 const mod={exports:{}};
@@ -12,7 +14,7 @@ const client=http.create();
 client.get=async (u,c)=>{
   if(u==="https://www.youtube.com/watch?v="+id)return {data:"var ytInitialPlayerResponse = "+JSON.stringify({
     playabilityStatus:{status:"OK"},videoDetails:{videoId:id,author:"Joseph活水",
-      title:"Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film",lengthSeconds:"635"},
+      title:"Big Buck Bunny 60fps 4K Official Blender Foundation Short Film",lengthSeconds:"635"},
     streamingData:{adaptiveFormats:[{mimeType:"audio/mp4"}]}
   })+";"};
   return http.get(u,c);

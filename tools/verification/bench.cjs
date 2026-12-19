@@ -28,7 +28,8 @@ const media = Buffer.concat([
   box("mdat", Buffer.alloc(1000)),
 ]);
 
-function session(name) {
+function session(name, mode) {
+  const direct = sources[name] + (mode === "expiry" ? "?expire=1900000400" : "");
   let now = 1900000000000;
   const timers = new Set(),
     calls = [];
@@ -50,7 +51,23 @@ function session(name) {
     "content-length": media.length,
     "content-type": name === "Youtube" ? "audio/mp4" : "video/mp4",
   };
+  const player = {
+    videoDetails: {
+      videoId: id,
+      author: mode === "music" ? "Band - Topic" : "Band",
+      lengthSeconds: "182",
+      title: "Song",
+    },
+    playabilityStatus: { status: "OK" },
+    streamingData: { formats: [{ url: direct, mimeType: "audio/mp4" }] },
+  };
   const http = {
+    async post(url, body) {
+      assert.equal(mode, "music");
+      assert.equal(body.videoId, id);
+      await delay("web", 450);
+      return { data: player };
+    },
     async get(url, c) {
       if (url.endsWith("/spi")) {
         await delay("init", 50);
@@ -84,17 +101,25 @@ function session(name) {
         await delay("lyric", 200);
         return { data: [record] };
       }
+      if (url.endsWith("/view")) {
+        await delay("view", 200);
+        return wrap({ bvid: bv, cid: 22, pages: [{ cid: 22, page: 1 }], title: "Song", duration: 182 });
+      }
+      if (url.endsWith("/pagelist")) {
+        await delay("parts", 200);
+        return wrap([{ cid: 22, page: 1 }]);
+      }
+      if (url.startsWith("https://music.youtube.com/")) {
+        await delay("music", 500);
+        return { data: "<html></html>" };
+      }
       if (url.includes("/watch?")) {
         await delay("watch", 250);
+        const page =
+          mode === "music" ? { ...player, streamingData: { formats: [{ mimeType: "audio/mp4" }] } } : player;
         return {
           data:
-            "var ytInitialPlayerResponse = " +
-            JSON.stringify({
-              videoDetails: { videoId: id, author: "Band", lengthSeconds: "182", title: "Song" },
-              playabilityStatus: { status: "OK" },
-              streamingData: { formats: [{ url: sources.Youtube, mimeType: "audio/mp4" }] },
-            }) +
-            ";",
+            '"INNERTUBE_CLIENT_VERSION":"1.0";var ytInitialPlayerResponse = ' + JSON.stringify(page) + ";",
         };
       }
       if (url.endsWith("/playurl")) {
@@ -114,7 +139,7 @@ function session(name) {
         });
       }
       await delay("bytes", 150);
-      assert.equal(url, sources[name]);
+      assert.equal(url, direct);
       return {
         data: media,
         status: 206,
@@ -124,7 +149,7 @@ function session(name) {
     async head(url) {
       await delay("head", 100);
       if (url.endsWith("/audio")) throw Object.assign(Error(), { response: { status: 567 } });
-      assert.equal(url, sources[name]);
+      assert.equal(url, direct);
       return { status: 200, headers };
     },
   };
@@ -208,6 +233,36 @@ async function measure() {
       }),
     );
   }
+  // Keep the original thirteen cases in order. New comparisons are also
+  // measured on the unchanged 4.3.1 files, without rewriting older results.
+  for (const name of ["bilibili", "Youtube"]) {
+    const read = session(name);
+    const query = (q) => async (p) => {
+      const result = await p.search(q, 1, "music");
+      assert.equal(result.data[0]?.id, name === "Youtube" ? id : bv);
+    };
+    await read("seed", query("Band - Song"));
+    rows.push(await read("width-repeat", query("ＢＡＮＤ　-　Ｓｏｎｇ")));
+  }
+  rows.push(
+    await session("bilibili")("link-play", async (p) => {
+      const item = await p.importMusicItem(bv);
+      assert.equal((await p.getMediaSource(item, "standard")).url, sources.bilibili);
+    }),
+  );
+  const again = session("Youtube", "expiry");
+  const check = async (p) => {
+    const audio = await p.getMediaSource({ id }, "standard");
+    assert.equal(audio.url, sources.Youtube + "?expire=1900000400");
+    assert(audio.fullLengthChecked);
+  };
+  await again("seed", check);
+  rows.push(await again("verified-replay", check));
+  rows.push(
+    await session("Youtube", "music")("music-recovery", async (p) => {
+      assert.equal((await p.getMediaSource({ id }, "standard")).url, sources.Youtube);
+    }),
+  );
   return rows;
 }
 module.exports = { measure };

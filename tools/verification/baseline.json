@@ -127,6 +127,58 @@
       "ms": 0,
       "requests": 0,
       "trace": []
+    },
+    {
+      "scenario": "bilibili-width-repeat",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "search"
+      ]
+    },
+    {
+      "scenario": "Youtube-width-repeat",
+      "ms": 200,
+      "requests": 1,
+      "trace": [
+        "search"
+      ]
+    },
+    {
+      "scenario": "bilibili-link-play",
+      "ms": 1050,
+      "requests": 7,
+      "trace": [
+        "view",
+        "parts",
+        "audio",
+        "mp4",
+        "head",
+        "head",
+        "bytes"
+      ]
+    },
+    {
+      "scenario": "Youtube-verified-replay",
+      "ms": 400,
+      "requests": 3,
+      "trace": [
+        "watch",
+        "bytes",
+        "head"
+      ]
+    },
+    {
+      "scenario": "Youtube-music-recovery",
+      "ms": 1070,
+      "requests": 5,
+      "trace": [
+        "watch",
+        "music",
+        "web",
+        "bytes",
+        "head"
+      ]
     }
   ]
 }
