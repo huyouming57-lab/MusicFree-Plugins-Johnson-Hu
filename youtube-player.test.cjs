@@ -26,7 +26,7 @@ function fixture(options={}) {
       calls.push("media");
       if(options.media)return options.media(u,c);
       assert.equal(new URL(u).hostname,"cdn.googlevideo.com");
-      return {data:Buffer.alloc(512),status:206,headers:{"content-type":"video/mp4","content-range":"bytes 0-511/20000"}};
+      return {data:Buffer.alloc(512),status:206,headers:{"content-type":u===audio.url?"audio/mp4":"video/mp4","content-range":"bytes 0-511/20000"}};
     },
     async post(u,body,c){
       calls.push("api");

@@ -18,10 +18,11 @@
 
 Preconditions:
 
-- app 模式使用本地生成的 25 秒 AAC。在线模式需要足够流量。
+- app 模式使用本地生成的 25 秒 AAC 和 2 秒 MP3、M4A。在线模式需要足够流量。
 
 - **选择四档**　运行 `node tools/verify.cjs app`。核对 host 的 bilibili 和 Youtube 各有 low、standard、high、super 四行，所选档位首次就有源，实际档位单列。
 - **下载和续传**　运行 `node tools/verify.cjs bilibili` 和 `node tools/verify.cjs youtube`。首次不带 Range，核对 200、长度、尾段 206 和字节、全程解码。检查每档 stock GET 或 download-resume-decode。
+- **格式顺序**　执行 `node --test tests/audio-format.test.cjs`。核对原生 MP3 即使较大也优先、地址失效后选择纯音频 M4A、同格式按音质排序。app 模式还需核对官方选源和两个格式的完整解码。
 - **纯音频**　执行 `node --test tests/download.test.cjs tests/youtube-download.test.cjs`。核对回退开关和低档可用性。B 站在线报告还须有 full audio with Range、seek bytes。
 
 ## Gotchas

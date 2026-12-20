@@ -40,7 +40,7 @@ function fixture(o={}){
  return {mock,calls,plugin,search,report};
 }
 function valid(album){
- assert.match(album,/^MusicFree Doctor 1\.0\.1 /);
+ assert.match(album,/^MusicFree Doctor 1\.0\.2 /);
  const versions=require("../plugins.json").plugins.map(p=>p.version);
  for(const [i,prefix] of ["B","Y","L"].entries())assert.ok(album.includes(prefix+"@"+versions[i]+" "));
  assert.match(album,/B@[\d.]+ find=OK\/\d+ probe=AUDIO/);
@@ -75,7 +75,7 @@ test("Doctor checks a public ID without relaying link parameters",async()=>{
  const {calls,report}=fixture();
  const r=await report("check https://youtu.be/"+video+"?si="+secret+" high");
  assert.match(r,/指定ID · high/);
- assert.match(r,/probe=AUDIO\/\d+ <0\.1MB/);
+ assert.match(r,/probe=AUDIO\/\d+ <0\.1MB M4A/);
  assert.doesNotMatch(r,/PRIVATE_VALUE|aqz-KE|https:/);
  assert.equal(calls[0].p,"/watch");
  assert.ok(!calls[0].url.includes(secret));

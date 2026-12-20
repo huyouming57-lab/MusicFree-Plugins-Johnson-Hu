@@ -544,6 +544,53 @@ function downloadOptions() {
   };
 }
 
+// AUDIO FORMAT POLICY (also copied into Youtube.js by tools/sync.cjs)
+// Source metadata determines the attempt order. Only unmodified media URLs
+// are returned. The app chooses an extension by inspecting the real file.
+function audioFormat(mime,codec) {
+  const type=String(mime||"").split(";")[0].trim().toLowerCase();
+  if(/^audio\/(?:mpeg|mp3|x-mp3|mpeg3|x-mpeg-3)$/.test(type))return "MP3";
+  if(/^(?:audio\/(?:mp4|m4a|x-m4a)|application\/mp4)$/.test(type))return "M4A";
+  if(/^(?:mp3|mp4a\.6[9b])$/i.test(codec||""))return "MP3";
+  if(/^mp4a(?:\.|$)/i.test(codec||""))return "M4A";
+  return "OTHER";
+}
+function formatRank(kind) {
+  return kind==="MP3"?0:kind==="M4A"?1:2;
+}
+function audioScore(rate,target,quality) {
+  return rate>0 && Number.isFinite(rate) ? (quality==="super"?-rate:Math.abs(rate-target)) : Infinity;
+}
+// A DASH audio representation may be served as video/mp4. For this
+// ambiguous MIME, require a sound handler in the inspected MP4 prefix.
+function audioPrefix(format,mime,data) {
+  if(!data || data.byteLength<4)return false;
+  const bytes=ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer,data.byteOffset,data.byteLength) : new Uint8Array(data);
+  const type=String(mime||"").split(";")[0].trim().toLowerCase();
+  const actual=audioFormat(type);
+  if(actual!=="OTHER" && format!=="OTHER" && actual!==format)return false;
+  const id3=bytes[0]===73 && bytes[1]===68 && bytes[2]===51;
+  const mp3=bytes[0]===255 && (bytes[1]&0xe6)===0xe2 && (bytes[1]&24)!==8 &&
+    (bytes[2]&0xf0)!==0xf0 && (bytes[2]&12)!==12;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const mp4=bytes.length>=8 && view.getUint32(4)===0x66747970;
+  if(format==="MP3" || actual==="MP3")return !/^video\//.test(type) && (mp3 || id3) && !mp4;
+  if(format==="M4A" && mp3)return false;
+  let sound=false;
+  if(mp4){
+    // hdlr box type, version/flags, pre_defined, handler_type.
+    for(let i=4; i+16<=Math.min(bytes.length,8192); i++){
+      if(view.getUint32(i)!==0x68646c72 || view.getUint32(i-4)<20)continue;
+      const handler=view.getUint32(i+12);
+      if(handler===0x76696465)return false;
+      if(handler===0x736f756e)sound=true;
+    }
+  }
+  return !/^video\//.test(type) || (type==="video/mp4" && sound);
+}
+// END AUDIO FORMAT POLICY
+
 function trustedMedia(url) {
   try {
     const u = new URL(url);
@@ -867,20 +914,17 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
   }
   const target = {low:64000, standard:128000, high:192000, super:320000}[quality] || 128000;
   const tracks = result.dash && result.dash.audio;
-  const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && !a.drm_tech_type && !result.is_drm && audioUrls(a).length)
-    .sort((a,b)=>quality==="super" ? b.bandwidth-a.bandwidth :
-      Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
+  const kind=t=>audioFormat(t.mimeType||t.mime_type,t.codecs);
+  const score=t=>audioScore(Number(t.bandwidth),target,quality);
+  const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && !a.drm_tech_type &&
+    !a.drmFamilies && !a.licenseInfos && !/^video\//i.test(a.mimeType||a.mime_type||"") && audioUrls(a).length)
+    .sort((a,b)=>(options.compact && formatRank(kind(a))-formatRank(kind(b))) || score(a)-score(b));
   if (options.active) {
-    // A small range can succeed while the initial full download gets 567.
-    // Prefer a complete audio file if its HEAD and bounded range agree.
-    // Bound the extra work to one alternative audio track. A whole-file
-    // check on another bitrate can avoid downloading a video altogether.
-    const probes=audio.slice(0,1);
-    if(options.compact && audio.length>1){
-      const other=audio.slice(1).filter(t=>Number(t.bandwidth)>0)
-        .sort((a,b)=>a.bandwidth-b.bandwidth)[0];
-      if(other)probes.push(other);
-    }
+    // Budget a separate attempt for each format, so a failed MP3 cannot
+    // push all M4A candidates out of the probe list.
+    const probes=options.compact
+      ? ["MP3","M4A","OTHER"].flatMap(k=>audio.filter(t=>kind(t)===k).slice(0,3))
+      : audio.slice(0,1);
     let direct, rangeOnly;
     const choiceKey=JSON.stringify([metaKey,quality,options.limit,options.compact]);
     const choice=completeChoice.get(choiceKey);
@@ -889,15 +933,15 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
     }
     completeChoice.delete(choiceKey);
     const tried=new Set();
+    const remainingFormats=new Set(probes.map(kind));
     for(const best of probes) {
       if(direct || !axios.head)break;
-      if(!(Number(best.bandwidth)>0))continue;
+      remainingFormats.delete(kind(best));
       const trusted=audioUrls(best).filter(trustedMedia);
-      // A backup may reject HEAD even when the primary allows streaming.
-      // Keep the full-file capability check to one native URL, never fan out.
-      const native=trusted.find(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
-      for(const url of native ? [native] : []) {
-        if(end-Date.now()<4500 || tried.has(url)) break;
+      const native=trusted.filter(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
+      for(const url of native.slice(0,options.compact?2:1)) {
+        if(end-Date.now()<3000 || tried.size>=6-remainingFormats.size) break;
+        if(tried.has(url))continue;
         tried.add(url);
         try {
           const stop=tried.size===1 ? warmFile() : null;
@@ -909,16 +953,22 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
           if(deniedHead)throw deniedHead;
           if(head.status===567)rangeOnly=true;
           const size=Number(head.headers["content-length"]);
-          if(head.status!==200 || !Number.isSafeInteger(size) || size<512 ||
-              !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(head.headers["content-type"]||"")) continue;
-          const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
+          const mime=head.headers["content-type"]||"";
+          if(head.status!==200 || head.headers["content-range"] || !Number.isSafeInteger(size) || size<=512 ||
+              !/^(?:audio\/|video\/mp4|application\/(?:octet-stream|mp4))/i.test(mime))continue;
+          if(kind(best)==="MP3" && /^video\//i.test(mime))continue;
+          const last=/^video\/mp4/i.test(mime)?Math.min(8191,size-1):511;
+          const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-"+last,"Accept-Encoding":"identity"}),
             timeout:remaining(end,1100),responseType:"arraybuffer",maxContentLength:8192});
           const deniedPart=accessError(part.status,part.headers);
           if(deniedPart)throw deniedPart;
-          if(part.status!==206 || part.headers["content-range"]!=="bytes 0-511/"+size ||
-              !part.data || part.data.byteLength!==512 || !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(part.headers["content-type"]||"")) continue;
-          direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth),estimated:true,codec:best.codecs||null},
-            {includesVideo:false,requestedQuality:quality});
+          const type=part.headers["content-type"]||"";
+          if(part.status!==206 || part.headers["content-range"]!=="bytes 0-"+last+"/"+size ||
+              !part.data || part.data.byteLength!==last+1 || !/^(?:audio\/|video\/mp4|application\/(?:octet-stream|mp4))/i.test(type) ||
+              !audioPrefix(kind(best),type,part.data) || (type!==mime && !audioPrefix(kind(best),mime,part.data)))continue;
+          const format=kind(best)==="OTHER"?audioFormat(type):kind(best);
+          direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth)||null,estimated:true,codec:best.codecs||null},
+            {includesVideo:false,format,requestedQuality:quality});
           break;
         } catch(e) {
           if(e.cooldown || (e.response && [401,403,412,429].includes(e.response.status))) throw e;
@@ -943,7 +993,7 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
     }
   }
   let denied;
-  async function probe(url,token) {
+  async function probe(url,token,track) {
     try {
       const check = await axios.get(url, {
         headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
@@ -955,7 +1005,7 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
       const cr = check.headers && check.headers["content-range"];
       if (![200,206].includes(check.status) || !check.data || !check.data.byteLength ||
           !/^(audio\/|video\/|application\/(octet-stream|mp4))/i.test(mime) ||
-          (check.status===206 && cr && !/^bytes 0-/i.test(cr))) return null;
+          !audioPrefix(kind(track),mime,check.data) || (check.status===206 && cr && !/^bytes 0-/i.test(cr))) return null;
       return url;
     } catch (e) {
       if (e.response) denied = accessError(e.response.status,e.response.headers) || denied;
@@ -981,12 +1031,12 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
     }
     for (const group of [native,other]) {
       for (let i=0;i<group.length && Date.now()<end-120;i+=2) {
-        const url = await firstUsable(group.slice(i,i+2),probe,axios);
+        const url = await firstUsable(group.slice(i,i+2),(u,t)=>probe(u,t,track),axios);
         if (denied) throw denied;
         if (!url) continue;
         // The player needs the full resource, not the probe window.
         return source(url,Object.assign({},playbackHeaders,{Range:"bytes=0-"}),undefined,
-          {bitrate:Number(track.bandwidth)||null,estimated:true,codec:track.codecs||null},{includesVideo:false,requestedQuality:quality});
+          {bitrate:Number(track.bandwidth)||null,estimated:true,codec:track.codecs||null},{includesVideo:false,format:kind(track),requestedQuality:quality});
       }
     }
   }
@@ -1591,7 +1641,7 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
-    {key:"saveSpace",name:"节省存储空间",hint:"默认开启，优先纯音频，必要时选较小的有声视频，可能降低音质。填 false 恢复原选源顺序"},
+    {key:"saveSpace",name:"节省存储空间",hint:"默认优先原生 MP3，其次纯音频 M4A。同格式按 App 音质选择。需要时回退小档视频，填 false 恢复音质优先"},
     {key:"mp4Quality",name:"四档兼容下载（可能包含视频）",hint:"默认 auto，直接在 App 选择音质。填 off 仅纯音频，可能无法下载"},
     {key:"maxMp4MB",name:"含视频文件上限（MB）",hint:"例如 100，留空不限。音质回退由应用控制"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
@@ -1599,9 +1649,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "bilibili",
-  description: "播放和下载优先纯音频，必要时先试小档有声 MP4。saveSpace 填 false 恢复原顺序。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
+  description: "优先原生 MP3，其次纯音频 M4A，必要时用小档有声 MP4。saveSpace 填 false 恢复原顺序。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
   author: "Johnson Hu",
-  version: "4.4.0",
+  version: "4.5.0",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
@@ -1896,6 +1946,53 @@ function directURL(format) {
   return url;
 }
 
+// AUDIO FORMAT POLICY (also copied into Youtube.js by tools/sync.cjs)
+// Source metadata determines the attempt order. Only unmodified media URLs
+// are returned. The app chooses an extension by inspecting the real file.
+function audioFormat(mime,codec) {
+  const type=String(mime||"").split(";")[0].trim().toLowerCase();
+  if(/^audio\/(?:mpeg|mp3|x-mp3|mpeg3|x-mpeg-3)$/.test(type))return "MP3";
+  if(/^(?:audio\/(?:mp4|m4a|x-m4a)|application\/mp4)$/.test(type))return "M4A";
+  if(/^(?:mp3|mp4a\.6[9b])$/i.test(codec||""))return "MP3";
+  if(/^mp4a(?:\.|$)/i.test(codec||""))return "M4A";
+  return "OTHER";
+}
+function formatRank(kind) {
+  return kind==="MP3"?0:kind==="M4A"?1:2;
+}
+function audioScore(rate,target,quality) {
+  return rate>0 && Number.isFinite(rate) ? (quality==="super"?-rate:Math.abs(rate-target)) : Infinity;
+}
+// A DASH audio representation may be served as video/mp4. For this
+// ambiguous MIME, require a sound handler in the inspected MP4 prefix.
+function audioPrefix(format,mime,data) {
+  if(!data || data.byteLength<4)return false;
+  const bytes=ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer,data.byteOffset,data.byteLength) : new Uint8Array(data);
+  const type=String(mime||"").split(";")[0].trim().toLowerCase();
+  const actual=audioFormat(type);
+  if(actual!=="OTHER" && format!=="OTHER" && actual!==format)return false;
+  const id3=bytes[0]===73 && bytes[1]===68 && bytes[2]===51;
+  const mp3=bytes[0]===255 && (bytes[1]&0xe6)===0xe2 && (bytes[1]&24)!==8 &&
+    (bytes[2]&0xf0)!==0xf0 && (bytes[2]&12)!==12;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const mp4=bytes.length>=8 && view.getUint32(4)===0x66747970;
+  if(format==="MP3" || actual==="MP3")return !/^video\//.test(type) && (mp3 || id3) && !mp4;
+  if(format==="M4A" && mp3)return false;
+  let sound=false;
+  if(mp4){
+    // hdlr box type, version/flags, pre_defined, handler_type.
+    for(let i=4; i+16<=Math.min(bytes.length,8192); i++){
+      if(view.getUint32(i)!==0x68646c72 || view.getUint32(i-4)<20)continue;
+      const handler=view.getUint32(i+12);
+      if(handler===0x76696465)return false;
+      if(handler===0x736f756e)sound=true;
+    }
+  }
+  return !/^video\//.test(type) || (type==="video/mp4" && sound);
+}
+// END AUDIO FORMAT POLICY
+
 // Only the three kinds below are passed to the probe. A manifest is a
 // distinct stream type to MusicFree, and must never carry an audio range.
 function candidates(record,quality,muxed,compact=false) {
@@ -1907,6 +2004,7 @@ function candidates(record,quality,muxed,compact=false) {
     if (!f || f.drmFamilies || f.drmTrackType || f.licenseInfos) continue;
     const mime=String(f.mimeType || "");
     const audio=/^audio\//i.test(mime);
+    if(audio && /(?:avc[13]|vp0?[89]|av01|hvc1|hev1)\b/i.test(mime))continue;
     if (!audio && !(muxed && /^video\/mp4/i.test(mime) &&
         (f.audioQuality || Number(f.audioSampleRate)>0 || /mp4a/i.test(mime)))) continue;
     const u=directURL(f);
@@ -1915,9 +2013,8 @@ function candidates(record,quality,muxed,compact=false) {
     const rate=Number(f.averageBitrate || f.bitrate)||0;
     const audioRate=audio?rate:Number(f.audioBitrate)*1000||0;
     const row={url:u.href,size:Number(f.contentLength)||undefined,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
-      audioRate, score:audio?(quality==="super" ? -rate : Math.abs(rate-target)):rate};
-    if(compact){
-      row.mp3=/^audio\/(?:mpeg|mp3)(?:\s*;|$)/i.test(mime);
+      format:audio?audioFormat(mime,f.codecs):"VIDEO",audioRate, score:audio?audioScore(rate,target,quality):rate};
+    if(compact && !audio){
       const seconds=Number(record.videoDetails && record.videoDetails.lengthSeconds);
       // Prefer actual byte lengths. Convert rates to estimates only for
       // sorting the same video. Missing metadata must not look like zero.
@@ -1928,16 +2025,6 @@ function candidates(record,quality,muxed,compact=false) {
   }
   groups.audio.sort((a,b)=>Number(b.mp4)-Number(a.mp4) || a.score-b.score);
   if(compact){
-    // Use a native MP3 when offered at the same or a smaller size. Do not
-    // rewrite URLs, MIME types or file extensions to simulate transcoding.
-    const first=groups.audio[0];
-    const native=groups.audio.find(f=>f.mp3 && f.audioRate>0 && first &&
-      (Number.isFinite(f.cost) && Number.isFinite(first.cost) ?
-        f.cost<=first.cost : f.audioRate<=first.audioRate));
-    if(native && native!==first){
-      groups.audio.splice(groups.audio.indexOf(native),1);
-      groups.audio.unshift(native);
-    }
     groups.video.sort((a,b)=>a.cost-b.cost ||
       (a.score>0?a.score:Infinity)-(b.score>0?b.score:Infinity));
   }else groups.video.sort((a,b)=>a.score-b.score);
@@ -1946,7 +2033,24 @@ function candidates(record,quality,muxed,compact=false) {
     if (u && u.pathname.toLowerCase().endsWith(kind==="hls"?".m3u8":".mpd"))
       groups.manifest.push({url:u.href,kind});
   }
-  // Prefer audio. Never race a much larger video against a working audio URL.
+  if(compact) {
+    // A faster response must not change the format or requested quality.
+    // Only hedge among equally ranked alternatives.
+    const ranked=[];
+    for(const kind of ["MP3","M4A","OTHER"]){
+      const rows=groups.audio.filter(r=>r.format===kind).sort((a,b)=>a.score-b.score);
+      const chosen=rows.slice(0,3);
+      const low=rows.filter(r=>r.audioRate>0).sort((a,b)=>a.audioRate-b.audioRate)[0];
+      if(low && !chosen.includes(low))chosen.push(low);
+      for(const row of chosen){
+        const last=ranked[ranked.length-1];
+        if(last && last[0].format===kind && last[0].score===row.score)last.push(row);
+        else ranked.push([row]);
+      }
+    }
+    return [...ranked,...groups.video.slice(0,2).map(f=>[f]),groups.manifest].filter(group=>group.length);
+  }
+  // Compatibility mode retains the old quality-first ranking.
   const formats=groups.audio.slice(0,2);
   // A server can support only the small audio file. Keep the low selection
   // even when higher rates on the same container occupy both preferred slots.
@@ -1955,8 +2059,7 @@ function candidates(record,quality,muxed,compact=false) {
   const other=groups.audio.find(x=>x.mp4!==groups.audio[0].mp4);
   for(const item of [low,other]) if(item && !formats.includes(item)) formats.push(item);
   const videos=groups.video.slice(0,2);
-  // A fast, large video must not win a race against a smaller eligible one.
-  return [formats,...(compact?videos.map(f=>[f]):[videos]),groups.manifest].filter(group=>group.length);
+  return [formats,videos,groups.manifest].filter(group=>group.length);
 }
 
 function httpStop(code, response) {
@@ -2194,9 +2297,10 @@ function audioQuality(rate) {
 async function probe(f,token,id,end) {
   const manifest=f.kind==="hls" || f.kind==="dash";
   const headers=mediaHeaders(id);
+  const timeout=timeLeft(end,1900);
   const read=http.get(f.url,{
     headers:manifest?headers:Object.assign({},headers,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
-    timeout:timeLeft(end,1900),responseType:manifest?"text":"arraybuffer",
+    timeout,responseType:manifest?"text":"arraybuffer",
     cancelToken:token && token.token,maxContentLength:manifest?524288:65536,
     onDownloadProgress:e=>{if(token && e.loaded>(manifest?524288:65536)) token.cancel("probe-limit");}
   }).catch(err=>{
@@ -2207,8 +2311,22 @@ async function probe(f,token,id,end) {
   });
   // No HEAD for manifests. A failed range must not mask a concurrent
   // admission/rate-limit decision or cause an unhandled rejection.
-  const [part,info]=await Promise.all([read,manifest?null:requestHead(f,headers,token,end)]
-    .map(task=>Promise.resolve(task).then(value=>({value}),error=>({error}))));
+  // Some adapters ignore the HTTP timeout. Bound the pair even when one
+  // request stalls, but stop immediately on an explicit access refusal.
+  const checks=Promise.all([read,manifest?null:requestHead(f,headers,token,end)]
+    .map(task=>Promise.resolve(task).then(value=>({value}),error=>{
+      if(error && error.cooldown)throw error;
+      return {error};
+    })));
+  let timer,part,info;
+  try{
+    [part,info]=await Promise.race([checks,new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(fail("音源探测超时")),timeout);
+    })]);
+  }catch(error){
+    if(token)token.cancel("probe-stopped");
+    throw error;
+  }finally{clearTimeout(timer);}
   if(info.error)throw info.error;
   if(part.error)throw part.error;
   const check=part.value;
@@ -2223,6 +2341,11 @@ async function probe(f,token,id,end) {
     if (!check.data || !check.data.byteLength ||
         !/^(audio\/|video\/|application\/(?:octet-stream|mp4))/i.test(mime) ||
         (cr && !/^bytes 0-/i.test(cr))) throw fail("媒体内容或分段错误");
+    if(f.kind==="audio"){
+      const headMime=info.value && info.value.status===200 && info.value.headers && info.value.headers["content-type"];
+      if(!audioPrefix(f.format,mime,check.data) || (headMime && headMime!==mime && !audioPrefix(f.format,headMime,check.data)))
+        throw fail("音频格式与媒体不符");
+    }
     const range=cr && /^bytes 0-(\d+)\/(\d+)$/.exec(cr);
     if (cr && (!range || Number(range[1])+1!==check.data.byteLength ||
         Number(range[2])<=Number(range[1]) || (f.size && f.size!==Number(range[2]))))
@@ -2234,7 +2357,7 @@ async function probe(f,token,id,end) {
     if(!size) headers.Range="bytes=0-";
     return {url:f.url,headers,maxAge:0,size:size||expected,fullLengthChecked:!!size,
       quality:f.audioRate>0 ? audioQuality(f.audioRate) : "low",
-      audioInfo:{bitrate:f.audioRate||null,estimated:true,includesVideo:f.kind==="video"}};
+      audioInfo:{format:f.format,bitrate:f.audioRate||null,estimated:true,includesVideo:f.kind==="video"}};
   }
   return {url:f.url,headers,maxAge:0,streamOnly:true};
 }
@@ -2976,20 +3099,17 @@ function biliProvider(){
     }
     const target = {low:64000, standard:128000, high:192000, super:320000}[quality] || 128000;
     const tracks = result.dash && result.dash.audio;
-    const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && !a.drm_tech_type && !result.is_drm && audioUrls(a).length)
-      .sort((a,b)=>quality==="super" ? b.bandwidth-a.bandwidth :
-        Math.abs(a.bandwidth-target)-Math.abs(b.bandwidth-target));
+    const kind=t=>audioFormat(t.mimeType||t.mime_type,t.codecs);
+    const score=t=>audioScore(Number(t.bandwidth),target,quality);
+    const audio = (Array.isArray(tracks) ? tracks : []).filter(a=>a && !a.drm && !a.drm_tech_type &&
+      !a.drmFamilies && !a.licenseInfos && !/^video\//i.test(a.mimeType||a.mime_type||"") && audioUrls(a).length)
+      .sort((a,b)=>(options.compact && formatRank(kind(a))-formatRank(kind(b))) || score(a)-score(b));
     if (options.active) {
-      // A small range can succeed while the initial full download gets 567.
-      // Prefer a complete audio file if its HEAD and bounded range agree.
-      // Bound the extra work to one alternative audio track. A whole-file
-      // check on another bitrate can avoid downloading a video altogether.
-      const probes=audio.slice(0,1);
-      if(options.compact && audio.length>1){
-        const other=audio.slice(1).filter(t=>Number(t.bandwidth)>0)
-          .sort((a,b)=>a.bandwidth-b.bandwidth)[0];
-        if(other)probes.push(other);
-      }
+      // Budget a separate attempt for each format, so a failed MP3 cannot
+      // push all M4A candidates out of the probe list.
+      const probes=options.compact
+        ? ["MP3","M4A","OTHER"].flatMap(k=>audio.filter(t=>kind(t)===k).slice(0,3))
+        : audio.slice(0,1);
       let direct, rangeOnly;
       const choiceKey=JSON.stringify([metaKey,quality,options.limit,options.compact]);
       const choice=completeChoice.get(choiceKey);
@@ -2998,15 +3118,15 @@ function biliProvider(){
       }
       completeChoice.delete(choiceKey);
       const tried=new Set();
+      const remainingFormats=new Set(probes.map(kind));
       for(const best of probes) {
         if(direct || !axios.head)break;
-        if(!(Number(best.bandwidth)>0))continue;
+        remainingFormats.delete(kind(best));
         const trusted=audioUrls(best).filter(trustedMedia);
-        // A backup may reject HEAD even when the primary allows streaming.
-        // Keep the full-file capability check to one native URL, never fan out.
-        const native=trusted.find(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
-        for(const url of native ? [native] : []) {
-          if(end-Date.now()<4500 || tried.has(url)) break;
+        const native=trusted.filter(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
+        for(const url of native.slice(0,options.compact?2:1)) {
+          if(end-Date.now()<3000 || tried.size>=6-remainingFormats.size) break;
+          if(tried.has(url))continue;
           tried.add(url);
           try {
             const stop=tried.size===1 ? warmFile() : null;
@@ -3018,16 +3138,22 @@ function biliProvider(){
             if(deniedHead)throw deniedHead;
             if(head.status===567)rangeOnly=true;
             const size=Number(head.headers["content-length"]);
-            if(head.status!==200 || !Number.isSafeInteger(size) || size<512 ||
-                !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(head.headers["content-type"]||"")) continue;
-            const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
+            const mime=head.headers["content-type"]||"";
+            if(head.status!==200 || head.headers["content-range"] || !Number.isSafeInteger(size) || size<=512 ||
+                !/^(?:audio\/|video\/mp4|application\/(?:octet-stream|mp4))/i.test(mime))continue;
+            if(kind(best)==="MP3" && /^video\//i.test(mime))continue;
+            const last=/^video\/mp4/i.test(mime)?Math.min(8191,size-1):511;
+            const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-"+last,"Accept-Encoding":"identity"}),
               timeout:remaining(end,1100),responseType:"arraybuffer",maxContentLength:8192});
             const deniedPart=accessError(part.status,part.headers);
             if(deniedPart)throw deniedPart;
-            if(part.status!==206 || part.headers["content-range"]!=="bytes 0-511/"+size ||
-                !part.data || part.data.byteLength!==512 || !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(part.headers["content-type"]||"")) continue;
-            direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth),estimated:true,codec:best.codecs||null},
-              {includesVideo:false,requestedQuality:quality});
+            const type=part.headers["content-type"]||"";
+            if(part.status!==206 || part.headers["content-range"]!=="bytes 0-"+last+"/"+size ||
+                !part.data || part.data.byteLength!==last+1 || !/^(?:audio\/|video\/mp4|application\/(?:octet-stream|mp4))/i.test(type) ||
+                !audioPrefix(kind(best),type,part.data) || (type!==mime && !audioPrefix(kind(best),mime,part.data)))continue;
+            const format=kind(best)==="OTHER"?audioFormat(type):kind(best);
+            direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth)||null,estimated:true,codec:best.codecs||null},
+              {includesVideo:false,format,requestedQuality:quality});
             break;
           } catch(e) {
             if(e.cooldown || (e.response && [401,403,412,429].includes(e.response.status))) throw e;
@@ -3052,7 +3178,7 @@ function biliProvider(){
       }
     }
     let denied;
-    async function probe(url,token) {
+    async function probe(url,token,track) {
       try {
         const check = await axios.get(url, {
           headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
@@ -3064,7 +3190,7 @@ function biliProvider(){
         const cr = check.headers && check.headers["content-range"];
         if (![200,206].includes(check.status) || !check.data || !check.data.byteLength ||
             !/^(audio\/|video\/|application\/(octet-stream|mp4))/i.test(mime) ||
-            (check.status===206 && cr && !/^bytes 0-/i.test(cr))) return null;
+            !audioPrefix(kind(track),mime,check.data) || (check.status===206 && cr && !/^bytes 0-/i.test(cr))) return null;
         return url;
       } catch (e) {
         if (e.response) denied = accessError(e.response.status,e.response.headers) || denied;
@@ -3090,12 +3216,12 @@ function biliProvider(){
       }
       for (const group of [native,other]) {
         for (let i=0;i<group.length && Date.now()<end-120;i+=2) {
-          const url = await firstUsable(group.slice(i,i+2),probe,axios);
+          const url = await firstUsable(group.slice(i,i+2),(u,t)=>probe(u,t,track),axios);
           if (denied) throw denied;
           if (!url) continue;
           // The player needs the full resource, not the probe window.
           return source(url,Object.assign({},playbackHeaders,{Range:"bytes=0-"}),undefined,
-            {bitrate:Number(track.bandwidth)||null,estimated:true,codec:track.codecs||null},{includesVideo:false,requestedQuality:quality});
+            {bitrate:Number(track.bandwidth)||null,estimated:true,codec:track.codecs||null},{includesVideo:false,format:kind(track),requestedQuality:quality});
         }
       }
     }
@@ -3753,7 +3879,7 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
-    {key:"saveSpace",name:"节省存储空间",hint:"默认开启，优先纯音频，必要时选较小的有声视频，可能降低音质。填 false 恢复原选源顺序"},
+    {key:"saveSpace",name:"节省存储空间",hint:"默认优先原生 MP3，其次纯音频 M4A。同格式按 App 音质选择。需要时回退小档视频，填 false 恢复音质优先"},
     {key:"biliFallback",name:"缺地址时匹配 bilibili 同曲",hint:"默认开启，会发送公开歌手和歌名。播放和下载都可能来自 bilibili，填 false 关闭"},
     {key:"preferLow",name:"仅 YouTube 优先低档",hint:"默认关闭。若仍只有低档可用，填 true。影响本插件播放与下载"},
     {key:"allowMuxed",name:"无纯音频时使用带声音的 MP4",hint:"默认开启，可能增加流量或下载视频，填写 false 关闭"},
@@ -3762,9 +3888,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "Youtube",
-  description: "优先纯音频，视频回退优先小文件。saveSpace 填 false 恢复原顺序。缺地址时可从 bilibili 匹配同曲播放或下载，可能含视频。关闭请填 biliFallback=false。登录或验证请用官方入口，外部登录不会授权插件。",
+  description: "优先原生 MP3，其次纯音频 M4A，视频回退优先小文件。saveSpace 填 false 恢复原顺序。缺地址时可从 bilibili 匹配同曲播放或下载，可能含视频。关闭请填 biliFallback=false。登录或验证请用官方入口，外部登录不会授权插件。",
   author: "Johnson Hu",
-  version: "4.4.0",
+  version: "4.5.0",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
@@ -4726,7 +4852,7 @@ return module.exports;
 
 // Each run uses fresh, isolated copies of the release plugins. Search rows
 // are text only. Never return response bodies, song metadata or media URLs.
-const version="1.0.1";
+const version="1.0.2";
 const ax=require("axios"),client=ax.default||ax;
 const example={B:"BV1Jy1UziEvn",Y:"aqz-KE-bpKQ"};
 const names={B:"B站",Y:"YT",L:"歌词",M:"同曲"};
@@ -4942,7 +5068,11 @@ async function inspect(kind,cmd){
      if(src.fullLengthChecked===false||src.headers&&src.headers.Range)return "PARTIAL";
      if(!Number.isSafeInteger(src.size)||src.size<=0)return "NO_SOURCE";
      entry.volume=src.size<100000?"<0.1MB":(src.size/1000000).toFixed(1)+"MB";
-     return src.audioInfo&&src.audioInfo.includesVideo?"MP4":"AUDIO";
+     const info=src.audioInfo||{};
+     if(!info.includesVideo && ["MP3","M4A"].includes(info.format))entry.volume+=" "+info.format;
+     if(Number.isFinite(info.bitrate) && info.bitrate>=1000 && info.bitrate<=2000000)
+       entry.volume+=" "+Math.round(info.bitrate/1000)+"kbps";
+     return info.includesVideo?"MP4":"AUDIO";
    };
    await step("probe",kind==="M"?"模拟匹配":"取源",play);
    if(cmd.speed&&["AUDIO","MP4"].includes(steps[steps.length-1].code))await step("replay","复查",play);

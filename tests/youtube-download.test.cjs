@@ -95,7 +95,7 @@ function selection(formats,settings={},invalid=""){
       const f=media.find(f=>f.url===url);
       const n=f.contentLength||8000;
       assert.equal(c.headers.Range,"bytes=0-511");
-      return {data:Buffer.alloc(512),status:206,headers:{"content-type":f.mimeType,"content-range":"bytes 0-511/"+n}};
+      return {data:f.mimeType==="audio/mpeg"?Buffer.alloc(512).fill(Buffer.from([255,251,144,0])):Buffer.alloc(512),status:206,headers:{"content-type":f.mimeType,"content-range":"bytes 0-511/"+n}};
     },
     async head(url,c){
       assert(!c.headers.Range);
@@ -126,7 +126,7 @@ test("compact video fallback ranks byte counts, never lets an unknown or silent 
   assert.equal((await old.run()).size,9000000);
   assert.deepEqual(old.calls,["big"]);
 });
-test("use an offered compact MP3, never relabel AAC or replay it under changed settings",async()=>{
+test("native MP3 wins regardless of relative size, and a settings change invalidates replay",async()=>{
   const settings={};
   const aac={name:"aac",mimeType:"audio/mp4",contentLength:"1900000",bitrate:128000};
   const mp3={name:"real-mp3",mimeType:"audio/mpeg",contentLength:"1800000",bitrate:120000};
@@ -138,5 +138,5 @@ test("use an offered compact MP3, never relabel AAC or replay it under changed s
   assert.equal((await f.run()).url,prefix+"aac?expire=2200000000");
   assert.deepEqual(f.calls,["real-mp3","aac"]);
   const larger=selection([aac,{...mp3,contentLength:"2500000"}]);
-  assert.equal((await larger.run()).url,prefix+"aac?expire=2200000000");
+  assert.equal((await larger.run()).url,prefix+"real-mp3?expire=2200000000");
 });

@@ -1,6 +1,21 @@
-# MusicFree Android v1.0.0 · bilibili 和 Youtube 4.4.0
+# MusicFree Android v1.0.0 · bilibili 和 Youtube 4.5.0
 
-## 4.4.0 存储占用测试
+## 4.5.0 格式与下载验证
+
+默认先尝试原生 MP3，再选纯音频 M4A、其他纯音频，最后尝试较小的有声视频。可用格式取决于每次请求的结果。
+
+| 检查 | 结果 | 验证范围 |
+| --- | --- | --- |
+| 两个音源的 MP3 与 M4A 顺序 | MP3 较大时仍优先。MP3 地址失效时选 M4A | 官方 v1.0.0 插件沙箱和下载选源代码，模拟 HTTP，实际编码的 2 秒测试音 |
+| 音轨验证 | 文件逐字节一致，ffprobe 确认只有一条 MP3 或 AAC 音轨，FFmpeg 完整解码 | 使用本地生成的 192 kbps MP3 和 64 kbps AAC 测试文件，无用户音频 |
+| B 站公开样片 BV1Jy1UziEvn | 三条 AAC 音轨，约 66、107、187 kbps，无原生 MP3 | 检查同一分 P 的 DASH 音频元数据 |
+| 最低档纯音频 | 带 `Range: bytes=0-` 返回 206，5,212,102 字节，634.624 秒，只有 AAC。去掉 Range 返回 567 | [官方 Android 下载器](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt) 首次请求会移除 Range |
+| B 站默认四档 | 整首下载、尾段比对、解码通过。标准档仍为 29,794,370 字节，含视频，与 4.4.0 一样大 | Doctor 1.0.2 预检显示 `MP4`、`29.8MB`、`64kbps` |
+| 跨站同曲 | 模拟 YouTube 缺地址，真实 B 站匹配并下载，解码约 635 秒 | 仅验证跨站路径 |
+
+复现格式排序和异常响应可运行 `node --test tests/audio-format.test.cjs`。使用 `node tools/verify.cjs app` 增加官方选源与实际编码测试。线上检查分别运行 `node tools/verify.cjs bilibili`、`node tools/verify.cjs matched`。YouTube 原站的状态单独见 [GitHub Actions](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions)。模拟响应不能证明平台提供 MP3。未验证 Android 真机落盘、复播。
+
+## 4.4.0 存储占用测试（历史）
 
 公开样片 Big Buck Bunny（BV1Jy1UziEvn），同一分 P，时长约 635 秒。1 MB 按 1,000,000 字节计。测试没有转码。
 

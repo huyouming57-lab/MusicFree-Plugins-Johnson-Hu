@@ -45,13 +45,13 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
-<p>下列设置适用于 Youtube 和 bilibili 4.4.0。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
+<p>下列设置适用于 Youtube 和 bilibili 4.5.0。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
-<div><strong>省空间模式</strong><p>两个音源默认开启。必要时优先选较小的有声视频，可能降低音质。要恢复原选源顺序，请在相应插件设置中将 <code>saveSpace</code> 填为 <code>false</code>。</p></div>
+<div><strong>省空间模式</strong><p>两个音源默认先选原生 MP3，再选纯音频 M4A、其他纯音频。同格式按 App 音质选择。需要视频时优先选较小的有声文件，可能降低音质。要恢复原选源顺序，请在相应插件设置中将 <code>saveSpace</code> 填为 <code>false</code>。</p></div>
 <div><strong>YouTube 缺地址时</strong><p>默认向 bilibili 搜索公开歌手和歌名。仅接受版本相符、时长相差不超过 2 秒的唯一匹配。播放和下载都可能来自 bilibili，录音可能不同。关闭请在 Youtube 插件设置中将 <code>biliFallback</code> 填为 <code>false</code>。</p></div>
 </div>
 <p>如需严格控制版本，建议关闭 App「设置 → 播放 → 播放失败时尝试更换音源」，避免系统再做宽松匹配。只想用 YouTube 时还需关闭上方插件开关。</p>
-<p class="notice">播放和下载可能包含视频。同一 B 站样片的标准档从约 88 MB 减至 30 MB。格式取决于来源，旧文件不会自动改变。用 <code>maxMp4MB</code> 限制 B 站兼容 MP4 大小。要关闭视频回退，分别设置 B 站 <code>mp4Quality</code> 为 <code>off</code> 和 Youtube <code>allowMuxed</code> 为 <code>false</code>，可下载的文件可能减少。</p>
+<p class="notice">播放和下载共用音源，可能包含视频。MP3 不一定更小。插件只选已有音轨，旧文件不会自动改变。用 <code>maxMp4MB</code> 限制 B 站兼容 MP4 大小。要关闭视频回退，分别设置 B 站 <code>mp4Quality</code> 为 <code>off</code> 和 Youtube <code>allowMuxed</code> 为 <code>false</code>，可下载的文件可能减少。</p>
 <h3 id="youtube">在 YouTube 打开原视频</h3>
 <p>在歌曲的更多菜单点 ID 复制，粘贴到下方。登录和播放由 YouTube 处理，外部登录不会授权 MusicFree 播放或下载。这里仅在本地识别链接。</p>
 <label for="video">视频 ID 或 YouTube 链接</label>
@@ -61,7 +61,7 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h2>安装与验证</h2>
 <section id="install">
 <details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>复制页面顶部的四款订阅地址。只需要 bilibili、Youtube 和 LRCLIB 时，使用下方的原三款订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。粘贴后确认安装。也可以在「订阅源管理」中添加地址，方便日后同步。原三款订阅不会自动添加 Audiomack。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/8d3e0d428b6f4f6435de9881f42e9b80d57c1b97">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
+<ol><li>复制页面顶部的四款订阅地址。只需要 bilibili、Youtube 和 LRCLIB 时，使用下方的原三款订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。粘贴后确认安装。也可以在「订阅源管理」中添加地址，方便日后同步。原三款订阅不会自动添加 Audiomack。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3d83e7ee68b4530fc6dd5e98f976fab69987ac07">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
 <button id="stable">复制原三款订阅地址</button></details>
 <details><summary>哪些功能已经验证？</summary><p>四档选源、完整解码和歌词跳转均有模拟测试。在线报告单独记录各平台的实测结果。测试服务器可能遇到 YouTube 真人验证，手机实际出声和断网复播仍需在设备上确认。</p>
 <p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
@@ -106,8 +106,8 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.4.0","四档优先纯音频，兼容下载先试小档视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.4.0","优先纯音频，按大小选择备用视频","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["bilibili","4.5.0","先选 MP3，再选纯音频 M4A，保留小档视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.5.0","先选 MP3，再选纯音频 M4A，按大小选择备用视频","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>'],
   ["Audiomack","0.1.1","原版插件，支持歌曲、专辑、歌单和歌手搜索","#fff1d6","#a95a00",'<path d="M2 16h3l2-7 3 12 4-17 3 20 3-13 2 5h4"/>',"Audiomack_0.1.1_12thNOV2026.js"]
 ];

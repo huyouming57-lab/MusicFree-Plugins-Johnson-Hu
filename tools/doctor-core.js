@@ -2,7 +2,7 @@
 
 // Each run uses fresh, isolated copies of the release plugins. Search rows
 // are text only. Never return response bodies, song metadata or media URLs.
-const version="1.0.1";
+const version="1.0.2";
 const ax=require("axios"),client=ax.default||ax;
 const example={B:"BV1Jy1UziEvn",Y:"aqz-KE-bpKQ"};
 const names={B:"B站",Y:"YT",L:"歌词",M:"同曲"};
@@ -218,7 +218,11 @@ async function inspect(kind,cmd){
      if(src.fullLengthChecked===false||src.headers&&src.headers.Range)return "PARTIAL";
      if(!Number.isSafeInteger(src.size)||src.size<=0)return "NO_SOURCE";
      entry.volume=src.size<100000?"<0.1MB":(src.size/1000000).toFixed(1)+"MB";
-     return src.audioInfo&&src.audioInfo.includesVideo?"MP4":"AUDIO";
+     const info=src.audioInfo||{};
+     if(!info.includesVideo && ["MP3","M4A"].includes(info.format))entry.volume+=" "+info.format;
+     if(Number.isFinite(info.bitrate) && info.bitrate>=1000 && info.bitrate<=2000000)
+       entry.volume+=" "+Math.round(info.bitrate/1000)+"kbps";
+     return info.includesVideo?"MP4":"AUDIO";
    };
    await step("probe",kind==="M"?"模拟匹配":"取源",play);
    if(cmd.speed&&["AUDIO","MP4"].includes(steps[steps.length-1].code))await step("replay","复查",play);

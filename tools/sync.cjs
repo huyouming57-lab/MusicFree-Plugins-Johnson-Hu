@@ -28,6 +28,7 @@ function section(start,stop){
   if(i<0||j<=i)throw Error("Check bilibili.js boundary "+start);
   return b.slice(i,j);
 }
+yt=replace(yt,"// AUDIO FORMAT POLICY","// Only the three kinds below",b,"function trustedMedia(url)");
 const core=[
   section("const API =", "function media(raw)"),
   section("function videoParams(item)", "async function importMusicItem(value)"),

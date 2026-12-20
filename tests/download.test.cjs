@@ -72,16 +72,18 @@ function indexMovie(opts={}) {
   const btrt=box("btrt",num(0),num(300000),num(opts.rate??185042));
   const entry=box("mp4a",Buffer.alloc(28),btrt);
   const mdhd=box("mdhd",Buffer.alloc(12),num(1000),num(opts.duration||630000),num(0));
-  const file=Buffer.concat([box("ftyp",Buffer.from("isom")),box("moov",track("vide"),box("trak",
-    box("mdia",mdhd,box("hdlr",Buffer.alloc(8),Buffer.from("soun")),
-      box("minf",box("stbl",box("stsd",num(0),num(1),entry)))))),box("mdat",Buffer.alloc(1000))]);
+  const soundtrack=box("trak",box("mdia",mdhd,box("hdlr",Buffer.alloc(8),Buffer.from("soun")),
+    box("minf",box("stbl",box("stsd",num(0),num(1),entry)))));
+  const makeFile=(...tracks)=>Buffer.concat([box("ftyp",Buffer.from("isom")),box("moov",...tracks),box("mdat",Buffer.alloc(1000))]);
+  const file=makeFile(track("vide"),soundtrack);
+  const pure=opts.mislabel?file:makeFile(soundtrack);
   const calls=[], variables=opts.settings||{};
   const http={
     async head(url,c) {
       assert(!c.headers.Range);
       calls.push(url===audio?"audio":"movie");
       return {status:url===audio && !opts.direct?567:200,headers:{
-        "content-type":url===audio?"audio/mp4":"video/mp4","content-length":file.length}};
+        "content-type":url===audio&&!opts.generic?"audio/mp4":"video/mp4","content-length":url===audio?pure.length:file.length}};
     },
     async get(url,c){
       if(url.endsWith("/playurl")){
@@ -96,9 +98,10 @@ function indexMovie(opts={}) {
       }
       const [,start,end]=c.headers.Range.match(/bytes=(\d+)-(\d+)/).map(Number);
       assert(end-start<8192);
-      const data=file.subarray(start,end+1);
-      return {status:206,headers:{"content-type":url===audio?"audio/mp4":"video/mp4",
-        "content-range":'bytes '+start+'-'+(start+data.length-1)+'/'+file.length},data};
+      const selected=url===audio?pure:file;
+      const data=selected.subarray(start,end+1);
+      return {status:206,headers:{"content-type":url===audio&&!opts.generic?"audio/mp4":"video/mp4",
+        "content-range":'bytes '+start+'-'+(start+data.length-1)+'/'+selected.length},data};
     }
   };
   const mod={exports:{}};
@@ -228,4 +231,11 @@ test("a second pure track can avoid video, but never retry a refused request",as
       assert.deepEqual(calls,[audio]);
     }
   }
+});
+
+test("inspect sound/video handlers on generic MP4 and mislabeled audio",async()=>{
+  assert.equal((await indexMovie({direct:true,generic:true}).run("high")).url,audio);
+  const mislabel=await indexMovie({direct:true,mislabel:true}).run("high");
+  assert.equal(mislabel.url,mp4);
+  assert(mislabel.audioInfo.includesVideo);
 });
