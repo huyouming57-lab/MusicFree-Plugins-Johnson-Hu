@@ -510,7 +510,7 @@ async function getMediaSource(item, quality) {
   const end = Date.now() + 9000;
   quality=quality||"standard";
   const options=downloadOptions();
-  return shared("resolve:"+key+":"+quality+":"+options.active+":"+options.limit,0,async () => {
+  return shared("resolve:"+key+":"+quality+":"+options.active+":"+options.limit+":"+options.compact,0,async () => {
     for (let attempt = 0; ; attempt++) {
       try {
         return await resolveAudio(item, quality, end, options);
@@ -539,6 +539,7 @@ function downloadOptions() {
   const limit = Number(values.maxMp4MB);
   return {
     active: !/^(?:off|false|0|no)$/i.test(mode),
+    compact: !/^(?:off|false|0|no)$/i.test(String(values.saveSpace).trim()),
     limit: limit>0 && Number.isFinite(limit) ? Math.floor(limit*1000000) : Infinity
   };
 }
@@ -770,8 +771,13 @@ function incompatible(reason) {
 
 // Keep the original cid and the user's size cap on every candidate. A
 // refused request, inconsistent identity or DRM is never a quality fallback.
-async function compatibleFile(params,cid,headers,end,quality,limit,early) {
+function fileOrder(quality,compact) {
   const order=quality==="low"?[16]:quality==="super"?[80,64,16]:[64,16];
+  return compact ? order.reverse() : order;
+}
+
+async function compatibleFile(params,cid,headers,end,quality,limit,early,compact) {
+  const order=fileOrder(quality,compact);
   let last;
   for(const qn of order) {
     if(last && end-Date.now()<450) break;
@@ -818,15 +824,15 @@ async function resolveAudio(item, quality, end, options) {
   }
   const singleFile=()=>{
     clearTimeout(timer);
-    return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early);
+    return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early,options.compact);
   };
-  if(options.active && quality==="low") return singleFile();
+  if(options.active && !options.compact && quality==="low") return singleFile();
   // Give pure audio a head start. For a slow lookup, overlap exactly one
   // file description. warmFile requires a validated DASH response first.
   if(options.active && end-Date.now()>1200){
     timer=setTimeout(()=>{
       if(end-Date.now()<450)return;
-      early={meta:fileMeta(params,cid,end,quality==="super"?80:64)};
+      early={meta:fileMeta(params,cid,end,fileOrder(quality,options.compact)[0])};
       early.meta.catch(()=>{}); // joined only if the alternate is needed
     },180);
   }
@@ -867,40 +873,55 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
   if (options.active) {
     // A small range can succeed while the initial full download gets 567.
     // Prefer a complete audio file if its HEAD and bounded range agree.
-    const best=audio[0];
+    // Bound the extra work to one alternative audio track. A whole-file
+    // check on another bitrate can avoid downloading a video altogether.
+    const probes=audio.slice(0,1);
+    if(options.compact && audio.length>1){
+      const other=audio.slice(1).filter(t=>Number(t.bandwidth)>0)
+        .sort((a,b)=>a.bandwidth-b.bandwidth)[0];
+      if(other)probes.push(other);
+    }
     let direct, rangeOnly;
-    const choiceKey=JSON.stringify([metaKey,quality,options.limit]);
+    const choiceKey=JSON.stringify([metaKey,quality,options.limit,options.compact]);
     const choice=completeChoice.get(choiceKey);
     if(choice && choice.until>Date.now() && choice.dash===result && trustedMedia(choice.url)){
       return singleFile();
     }
     completeChoice.delete(choiceKey);
-    if(best && Number(best.bandwidth)>0 && axios.head) {
+    const tried=new Set();
+    for(const best of probes) {
+      if(direct || !axios.head)break;
+      if(!(Number(best.bandwidth)>0))continue;
       const trusted=audioUrls(best).filter(trustedMedia);
       // A backup may reject HEAD even when the primary allows streaming.
       // Keep the full-file capability check to one native URL, never fan out.
       const native=trusted.find(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
       for(const url of native ? [native] : []) {
-        if(end-Date.now()<4500) break;
+        if(end-Date.now()<4500 || tried.has(url)) break;
+        tried.add(url);
         try {
-          const stop=warmFile();
+          const stop=tried.size===1 ? warmFile() : null;
           let head;
           try {
             head=await axios.head(url,{headers:playbackHeaders,timeout:remaining(end,850)});
           } finally { if(stop)stop(); }
+          const deniedHead=accessError(head.status,head.headers);
+          if(deniedHead)throw deniedHead;
           if(head.status===567)rangeOnly=true;
           const size=Number(head.headers["content-length"]);
           if(head.status!==200 || !Number.isSafeInteger(size) || size<512 ||
               !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(head.headers["content-type"]||"")) continue;
           const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
             timeout:remaining(end,1100),responseType:"arraybuffer",maxContentLength:8192});
+          const deniedPart=accessError(part.status,part.headers);
+          if(deniedPart)throw deniedPart;
           if(part.status!==206 || part.headers["content-range"]!=="bytes 0-511/"+size ||
               !part.data || part.data.byteLength!==512 || !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(part.headers["content-type"]||"")) continue;
           direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth),estimated:true,codec:best.codecs||null},
             {includesVideo:false,requestedQuality:quality});
           break;
         } catch(e) {
-          if(e.response && [401,403,412,429].includes(e.response.status)) throw e;
+          if(e.cooldown || (e.response && [401,403,412,429].includes(e.response.status))) throw e;
           if(e.response && e.response.status===567)rangeOnly=true;
           // A slow HEAD should not hold up the very next replay of an
           // independently verified file. Retry audio after three seconds.
@@ -908,7 +929,7 @@ async function preferredAudio(params,cid,playbackHeaders,quality,end,options,sin
         }
       }
     }
-    if(direct && quality!=="super" && direct.audioInfo.bitrate>=target*0.83) return direct;
+    if(direct && (options.compact || (quality!=="super" && direct.audioInfo.bitrate>=target*0.83))) return direct;
     try {
       const file=await singleFile();
       if(rangeOnly && !direct){
@@ -1570,6 +1591,7 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
+    {key:"saveSpace",name:"节省存储空间",hint:"默认开启，优先纯音频，必要时选较小的有声视频，可能降低音质。填 false 恢复原选源顺序"},
     {key:"mp4Quality",name:"四档兼容下载（可能包含视频）",hint:"默认 auto，直接在 App 选择音质。填 off 仅纯音频，可能无法下载"},
     {key:"maxMp4MB",name:"含视频文件上限（MB）",hint:"例如 100，留空不限。音质回退由应用控制"},
     {key:"autoLyric",name:"自动向 LRCLIB 查询歌词",hint:"默认开启，填 false 关闭插件查询"},
@@ -1577,9 +1599,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "bilibili",
-  description: "在 App 选择下载音质即可。四档均尝试兼容文件，可能回落到较低码率。播放与下载共用音源，可能包含视频。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
+  description: "播放和下载优先纯音频，必要时先试小档有声 MP4。saveSpace 填 false 恢复原顺序。mp4Quality 填 off 恢复纯音频，maxMp4MB 可限制 MP4 体积。",
   author: "Johnson Hu",
-  version: "4.3.2",
+  version: "4.4.0",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
@@ -1841,6 +1863,11 @@ function preferLowAudio() {
   return /^(true|1|yes|on)$/i.test(String(values.preferLow||"").trim());
 }
 
+function saveSpace() {
+  const settings=typeof env!=="undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
+  return !/^(?:off|false|0|no)$/i.test(String(settings.saveSpace).trim());
+}
+
 function allowMuxed() {
   const values = typeof env !== "undefined" && env.getUserVariables ? env.getUserVariables() || {} : {};
   return !/^(?:off|false|0|no)$/i.test(String(values.allowMuxed || "").trim());
@@ -1871,7 +1898,7 @@ function directURL(format) {
 
 // Only the three kinds below are passed to the probe. A manifest is a
 // distinct stream type to MusicFree, and must never carry an audio range.
-function candidates(record,quality,muxed) {
+function candidates(record,quality,muxed,compact=false) {
   const stream=record.streamingData || {};
   const target={low:64000,standard:128000,high:192000,super:256000}[quality] || 128000;
   const groups = {audio:[],video:[],manifest:[]};
@@ -1889,10 +1916,31 @@ function candidates(record,quality,muxed) {
     const audioRate=audio?rate:Number(f.audioBitrate)*1000||0;
     const row={url:u.href,size:Number(f.contentLength)||undefined,kind:audio?"audio":"video",mp4:/^audio\/mp4/i.test(mime),
       audioRate, score:audio?(quality==="super" ? -rate : Math.abs(rate-target)):rate};
+    if(compact){
+      row.mp3=/^audio\/(?:mpeg|mp3)(?:\s*;|$)/i.test(mime);
+      const seconds=Number(record.videoDetails && record.videoDetails.lengthSeconds);
+      // Prefer actual byte lengths. Convert rates to estimates only for
+      // sorting the same video. Missing metadata must not look like zero.
+      row.cost=Number.isSafeInteger(row.size) && row.size>0 ? row.size :
+        rate>0 && seconds>0 ? rate*seconds/8 : Infinity;
+    }
     groups[row.kind].push(row);
   }
   groups.audio.sort((a,b)=>Number(b.mp4)-Number(a.mp4) || a.score-b.score);
-  groups.video.sort((a,b)=>a.score-b.score);
+  if(compact){
+    // Use a native MP3 when offered at the same or a smaller size. Do not
+    // rewrite URLs, MIME types or file extensions to simulate transcoding.
+    const first=groups.audio[0];
+    const native=groups.audio.find(f=>f.mp3 && f.audioRate>0 && first &&
+      (Number.isFinite(f.cost) && Number.isFinite(first.cost) ?
+        f.cost<=first.cost : f.audioRate<=first.audioRate));
+    if(native && native!==first){
+      groups.audio.splice(groups.audio.indexOf(native),1);
+      groups.audio.unshift(native);
+    }
+    groups.video.sort((a,b)=>a.cost-b.cost ||
+      (a.score>0?a.score:Infinity)-(b.score>0?b.score:Infinity));
+  }else groups.video.sort((a,b)=>a.score-b.score);
   for (const kind of ["hls","dash"]) {
     const u=mediaURL(stream[kind+"ManifestUrl"]);
     if (u && u.pathname.toLowerCase().endsWith(kind==="hls"?".m3u8":".mpd"))
@@ -1906,7 +1954,9 @@ function candidates(record,quality,muxed) {
     Math.abs(a.audioRate-64000)-Math.abs(b.audioRate-64000))[0];
   const other=groups.audio.find(x=>x.mp4!==groups.audio[0].mp4);
   for(const item of [low,other]) if(item && !formats.includes(item)) formats.push(item);
-  return [formats,groups.video.slice(0,2),groups.manifest].filter(group=>group.length);
+  const videos=groups.video.slice(0,2);
+  // A fast, large video must not win a race against a smaller eligible one.
+  return [formats,...(compact?videos.map(f=>[f]):[videos]),groups.manifest].filter(group=>group.length);
 }
 
 function httpStop(code, response) {
@@ -2830,8 +2880,13 @@ function biliProvider(){
 
   // Keep the original cid and the user's size cap on every candidate. A
   // refused request, inconsistent identity or DRM is never a quality fallback.
-  async function compatibleFile(params,cid,headers,end,quality,limit,early) {
+  function fileOrder(quality,compact) {
     const order=quality==="low"?[16]:quality==="super"?[80,64,16]:[64,16];
+    return compact ? order.reverse() : order;
+  }
+
+  async function compatibleFile(params,cid,headers,end,quality,limit,early,compact) {
+    const order=fileOrder(quality,compact);
     let last;
     for(const qn of order) {
       if(last && end-Date.now()<450) break;
@@ -2878,15 +2933,15 @@ function biliProvider(){
     }
     const singleFile=()=>{
       clearTimeout(timer);
-      return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early);
+      return compatibleFile(params,cid,playbackHeaders,end,quality,options.limit,early,options.compact);
     };
-    if(options.active && quality==="low") return singleFile();
+    if(options.active && !options.compact && quality==="low") return singleFile();
     // Give pure audio a head start. For a slow lookup, overlap exactly one
     // file description. warmFile requires a validated DASH response first.
     if(options.active && end-Date.now()>1200){
       timer=setTimeout(()=>{
         if(end-Date.now()<450)return;
-        early={meta:fileMeta(params,cid,end,quality==="super"?80:64)};
+        early={meta:fileMeta(params,cid,end,fileOrder(quality,options.compact)[0])};
         early.meta.catch(()=>{}); // joined only if the alternate is needed
       },180);
     }
@@ -2927,40 +2982,55 @@ function biliProvider(){
     if (options.active) {
       // A small range can succeed while the initial full download gets 567.
       // Prefer a complete audio file if its HEAD and bounded range agree.
-      const best=audio[0];
+      // Bound the extra work to one alternative audio track. A whole-file
+      // check on another bitrate can avoid downloading a video altogether.
+      const probes=audio.slice(0,1);
+      if(options.compact && audio.length>1){
+        const other=audio.slice(1).filter(t=>Number(t.bandwidth)>0)
+          .sort((a,b)=>a.bandwidth-b.bandwidth)[0];
+        if(other)probes.push(other);
+      }
       let direct, rangeOnly;
-      const choiceKey=JSON.stringify([metaKey,quality,options.limit]);
+      const choiceKey=JSON.stringify([metaKey,quality,options.limit,options.compact]);
       const choice=completeChoice.get(choiceKey);
       if(choice && choice.until>Date.now() && choice.dash===result && trustedMedia(choice.url)){
         return singleFile();
       }
       completeChoice.delete(choiceKey);
-      if(best && Number(best.bandwidth)>0 && axios.head) {
+      const tried=new Set();
+      for(const best of probes) {
+        if(direct || !axios.head)break;
+        if(!(Number(best.bandwidth)>0))continue;
         const trusted=audioUrls(best).filter(trustedMedia);
         // A backup may reject HEAD even when the primary allows streaming.
         // Keep the full-file capability check to one native URL, never fan out.
         const native=trusted.find(u=>/(^|\.)bilivideo\.(com|cn)$/i.test(new URL(u).hostname));
         for(const url of native ? [native] : []) {
-          if(end-Date.now()<4500) break;
+          if(end-Date.now()<4500 || tried.has(url)) break;
+          tried.add(url);
           try {
-            const stop=warmFile();
+            const stop=tried.size===1 ? warmFile() : null;
             let head;
             try {
               head=await axios.head(url,{headers:playbackHeaders,timeout:remaining(end,850)});
             } finally { if(stop)stop(); }
+            const deniedHead=accessError(head.status,head.headers);
+            if(deniedHead)throw deniedHead;
             if(head.status===567)rangeOnly=true;
             const size=Number(head.headers["content-length"]);
             if(head.status!==200 || !Number.isSafeInteger(size) || size<512 ||
                 !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(head.headers["content-type"]||"")) continue;
             const part=await axios.get(url,{headers:Object.assign({},playbackHeaders,{Range:"bytes=0-511","Accept-Encoding":"identity"}),
               timeout:remaining(end,1100),responseType:"arraybuffer",maxContentLength:8192});
+            const deniedPart=accessError(part.status,part.headers);
+            if(deniedPart)throw deniedPart;
             if(part.status!==206 || part.headers["content-range"]!=="bytes 0-511/"+size ||
                 !part.data || part.data.byteLength!==512 || !/^(?:audio\/|application\/(?:octet-stream|mp4))/.test(part.headers["content-type"]||"")) continue;
             direct=source(url,playbackHeaders,size,{bitrate:Number(best.bandwidth),estimated:true,codec:best.codecs||null},
               {includesVideo:false,requestedQuality:quality});
             break;
           } catch(e) {
-            if(e.response && [401,403,412,429].includes(e.response.status)) throw e;
+            if(e.cooldown || (e.response && [401,403,412,429].includes(e.response.status))) throw e;
             if(e.response && e.response.status===567)rangeOnly=true;
             // A slow HEAD should not hold up the very next replay of an
             // independently verified file. Retry audio after three seconds.
@@ -2968,7 +3038,7 @@ function biliProvider(){
           }
         }
       }
-      if(direct && quality!=="super" && direct.audioInfo.bitrate>=target*0.83) return direct;
+      if(direct && (options.compact || (quality!=="super" && direct.audioInfo.bitrate>=target*0.83))) return direct;
       try {
         const file=await singleFile();
         if(rangeOnly && !direct){
@@ -3063,7 +3133,7 @@ function biliProvider(){
   return relatedProvider;
 }
 
-async function resolveRelated(record,quality,end,muxed) {
+async function resolveRelated(record,quality,end,muxed,compact) {
   const target=allowBili() && recording(record.videoDetails);
   const id=record.videoDetails.videoId;
   if(!target || end-Date.now()<650)throw accessPrompt(id,"NO_MEDIA_URL");
@@ -3071,7 +3141,7 @@ async function resolveRelated(record,quality,end,muxed) {
   try{
     const item=await shared("match:"+JSON.stringify(target),45000,()=>provider.lookup(target,end));
     timeLeft(end,1000);
-    const src=await provider.resolveAudio(item,quality,end,{active:muxed,limit:Infinity});
+    const src=await provider.resolveAudio(item,quality,end,{active:muxed,limit:Infinity,compact});
     if(src.audioInfo && src.audioInfo.seconds && Math.abs(src.audioInfo.seconds-target.seconds)>2)throw new Error("备用音轨时长不符");
     return Object.assign({},src,{sourcePlatform:"bilibili",sourceId:item.bvid,matchedRecording:true,maxAge:0});
   }catch(e){
@@ -3081,7 +3151,7 @@ async function resolveRelated(record,quality,end,muxed) {
   }
 }
 
-function saveReplay(id,quality,muxed,record,first,src) {
+function saveReplay(id,quality,muxed,record,first,src,compact) {
   // Retain only the first-choice, fully verified public audio with an
   // explicit expiry. No alternate recordings, streams or video fallbacks.
   const v=record.videoDetails;
@@ -3096,10 +3166,10 @@ function saveReplay(id,quality,muxed,record,first,src) {
   const expires=u.searchParams.get("expire") || (u.pathname.match(/\/expire\/(\d+)/)||[])[1];
   if(!/^\d+$/.test(expires||"") || Number(expires)*1000<=Date.now()+36000)return;
   if(replayAudio.size>=8)replayAudio.delete(replayAudio.keys().next().value);
-  replayAudio.set(id,{quality,muxed,until:Date.now()+6000,file:Object.assign({},first,{size:src.size})});
+  replayAudio.set(id,{quality,muxed,compact,until:Date.now()+6000,file:Object.assign({},first,{size:src.size})});
 }
 
-async function resolveOnce(id,quality,end,muxed) {
+async function resolveOnce(id,quality,end,muxed,compact) {
   const key=id+":"+muxed;
   const recentAudio=replayAudio.get(id);
   replayAudio.delete(id);
@@ -3109,7 +3179,7 @@ async function resolveOnce(id,quality,end,muxed) {
   manifests.delete(key);
   const ready=imported.get(key);
   imported.delete(key);
-  if(!ready && recentAudio && recentAudio.quality===quality && recentAudio.muxed===muxed &&
+  if(!ready && recentAudio && recentAudio.quality===quality && recentAudio.muxed===muxed && recentAudio.compact===compact &&
       recentAudio.until>Date.now() && mediaURL(recentAudio.file.url)) {
     try {
       const token=http.CancelToken && http.CancelToken.source();
@@ -3125,8 +3195,8 @@ async function resolveOnce(id,quality,end,muxed) {
   const record=ready && ready.until>Date.now() &&
     (ready.page.missingStatus || candidates(ready.page,quality,muxed).length)
     ? ready.page : await player(id,end,muxed);
-  if(record.missingStatus)return resolveRelated(record,quality,end,muxed);
-  const groups=candidates(record,quality,muxed);
+  if(record.missingStatus)return resolveRelated(record,quality,end,muxed,compact);
+  const groups=candidates(record,quality,muxed,compact);
   if (!groups.length) {
     const s=record.streamingData || {};
     const formats=[].concat(s.adaptiveFormats||[],s.formats||[]);
@@ -3165,7 +3235,7 @@ async function resolveOnce(id,quality,end,muxed) {
   }
   if(groups.some(g=>g.some(f=>f.kind==="audio" || f.kind==="video"))){
     const src=await choose();
-    if(!ready)saveReplay(id,quality,muxed,record,groups[0][0],src);
+    if(!ready)saveReplay(id,quality,muxed,record,groups[0][0],src,compact);
     return src;
   }
   const url=await shared("manifest:"+key,0,async()=>{
@@ -3183,11 +3253,11 @@ async function getMediaSource(item,quality) {
   if (new Set(ids).size > 1) throw fail("视频 ID 冲突，已保留原曲");
   const id = ids[0];
   if (!id) throw fail("歌曲 ID 无效");
-  const muxed=allowMuxed();
+  const muxed=allowMuxed(),compact=saveSpace();
   if(preferLowAudio()) quality="low";
   const prior=restrictions.get(id);
   if (prior && prior.until>Date.now()) throw prior.error;
-  return shared("source:"+id+":"+quality+":"+muxed+":"+allowBili(),0,async()=>{
+  return shared("source:"+id+":"+quality+":"+muxed+":"+allowBili()+":"+compact,0,async()=>{
     // MusicFree stops a single lookup at 10 s. Bound the complete operation,
     // including media probes and retry delays, inside that deadline.
     const end=Date.now()+9000;
@@ -3198,7 +3268,7 @@ async function getMediaSource(item,quality) {
       if (remaining<delay+350) break;
       if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
       try {
-        return await resolveOnce(id,quality,end,muxed);
+        return await resolveOnce(id,quality,end,muxed,compact);
       } catch (e) {
         if (e.cooldown) throw rememberBlock(id,e);
         if (attempt===delays.length-1 || end-Date.now()<1100) throw rememberBlock(id,e);
@@ -3683,6 +3753,7 @@ return autoLyric;
 
 module.exports = {
   userVariables: [
+    {key:"saveSpace",name:"节省存储空间",hint:"默认开启，优先纯音频，必要时选较小的有声视频，可能降低音质。填 false 恢复原选源顺序"},
     {key:"biliFallback",name:"缺地址时匹配 bilibili 同曲",hint:"默认开启，会发送公开歌手和歌名。播放和下载都可能来自 bilibili，填 false 关闭"},
     {key:"preferLow",name:"仅 YouTube 优先低档",hint:"默认关闭。若仍只有低档可用，填 true。影响本插件播放与下载"},
     {key:"allowMuxed",name:"无纯音频时使用带声音的 MP4",hint:"默认开启，可能增加流量或下载视频，填写 false 关闭"},
@@ -3691,9 +3762,9 @@ module.exports = {
   ],
   getLyric: autoLyric,
   platform: "Youtube",
-  description: "优先原视频。缺地址时可从 bilibili 匹配同曲播放或下载，可能含视频。关闭请填 biliFallback=false。登录或验证请用官方入口，外部登录不会授权插件。",
+  description: "优先纯音频，视频回退优先小文件。saveSpace 填 false 恢复原顺序。缺地址时可从 bilibili 匹配同曲播放或下载，可能含视频。关闭请填 biliFallback=false。登录或验证请用官方入口，外部登录不会授权插件。",
   author: "Johnson Hu",
-  version: "4.3.2",
+  version: "4.4.0",
   srcUrl: "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js",
   appVersion: ">=1.0.0",
   cacheControl: "no-store",
@@ -4655,7 +4726,7 @@ return module.exports;
 
 // Each run uses fresh, isolated copies of the release plugins. Search rows
 // are text only. Never return response bodies, song metadata or media URLs.
-const version="1.0.0";
+const version="1.0.1";
 const ax=require("axios"),client=ax.default||ax;
 const example={B:"BV1Jy1UziEvn",Y:"aqz-KE-bpKQ"};
 const names={B:"B站",Y:"YT",L:"歌词",M:"同曲"};
@@ -4830,7 +4901,7 @@ async function inspect(kind,cmd){
    let timer;
    try{
      const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),Math.max(0,deadline-t));});
-     entry.code=await Promise.race([Promise.resolve().then(fn),timeout]);
+     entry.code=await Promise.race([Promise.resolve().then(()=>fn(entry)),timeout]);
    }catch(e){
      entry.code=reason(e,trace);
      if(e&&e.cooldown>0&&blocked(entry.code)){
@@ -4863,13 +4934,14 @@ async function inspect(kind,cmd){
      if(cmd.speed&&steps[0].code==="OK")await step("again","重复搜",search);
    }
    const item=cmd.item||{id:kind==="M"?"testVid430a":example[kind]};
-   const play=async()=>{
+   const play=async entry=>{
      const src=await plugin.getMediaSource(item,cmd.quality);
      if(!src||!src.url)return "NO_SOURCE";
      if(kind==="M"&&(src.sourcePlatform!=="bilibili"||src.sourceId!==example.B))return "WRONG_ID";
      if(src.streamOnly)return "STREAM";
      if(src.fullLengthChecked===false||src.headers&&src.headers.Range)return "PARTIAL";
-     if(!src.size)return "NO_SOURCE";
+     if(!Number.isSafeInteger(src.size)||src.size<=0)return "NO_SOURCE";
+     entry.volume=src.size<100000?"<0.1MB":(src.size/1000000).toFixed(1)+"MB";
      return src.audioInfo&&src.audioInfo.includesVideo?"MP4":"AUDIO";
    };
    await step("probe",kind==="M"?"模拟匹配":"取源",play);
@@ -4883,12 +4955,12 @@ function rows(cmd,groups){
  const items=[],lines=["MusicFree Doctor "+version+" · "+new Date(stamp).toISOString(),
    (cmd.item?"指定ID"+(cmd.item.p?" p"+cmd.item.p:""):cmd.kinds[0]==="M"?"模拟缺地址":cmd.kinds[0]==="L"?"歌词样本":cmd.speed?"速度样本":"公开样片")+" · "+cmd.quality+" · ms"];
  for(const g of groups){
-   lines.push(g.kind+"@"+g.core+" "+g.steps.map(s=>s.key+"="+s.code+"/"+s.ms).join(" "));
+   lines.push(g.kind+"@"+g.core+" "+g.steps.map(s=>s.key+"="+s.code+"/"+s.ms+(s.volume?" "+s.volume:"")).join(" "));
    if(g.hops.length)lines.push(g.hops.join(" "));
    for(const step of g.steps){
      const label=labels[step.code]||step.code;
      const type=step.code==="OK"?"✓":step.code==="SKIP"?"–":["MP4","AUDIO"].includes(step.code)?"✓":"!";
-     items.push({title:type+" "+names[g.kind]+" "+step.title,artist:label+" · "+step.ms+" ms"});
+     items.push({title:type+" "+names[g.kind]+" "+step.title,artist:label+(step.volume?" · "+step.volume:"")+" · "+step.ms+" ms"});
    }
  }
  items.unshift({title:"复制诊断报告",artist:"点右侧 ⋯ → 专辑，勿点播放",album:lines.join("\n")});

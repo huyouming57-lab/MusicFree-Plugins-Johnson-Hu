@@ -1,6 +1,22 @@
-# MusicFree Android v1.0.0 · bilibili 和 Youtube 4.3.2
+# MusicFree Android v1.0.0 · bilibili 和 Youtube 4.4.0
 
-## 本次结论
+## 4.4.0 存储占用测试
+
+公开样片 Big Buck Bunny（BV1Jy1UziEvn），同一分 P，时长约 635 秒。1 MB 按 1,000,000 字节计。测试没有转码。
+
+| 标准档 | 文件字节数 | 音频码率 | 文件类型 |
+| --- | ---: | ---: | --- |
+| 4.3.2 | 87,852,504 | 约 185 kbps | 含画面的 MP4 |
+| 4.4.0 默认 | 29,794,370 | 约 64 kbps | 含画面的 MP4 |
+
+此次节省 66.1%，代价是降低音质。其他歌曲的可用音源不同，不能保证同等收益。用 ffprobe 检查旧版样片，确认有 912 kbps 的 H.264 视频和 AAC 音频。将两档样片文件头和纯音频对照交给 [v1.0.0 官方 ContainerSniffer](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/ContainerSniffer.kt) 的 Kotlin 实现，三者都返回 m4a。[下载器调用插件的代码](https://github.com/maotoumao/MusicFree/blob/v1.0.0/src/core/download/transfer/source.ts) 接收网址、请求头和实际音质，未提供输出转码选项。
+
+- `node tools/verify.cjs bilibili` 在该样片的低、标准、高、超高档均通过整文件下载、尾段比对与解码。默认都命中 qn 16。
+- `node tools/verify.cjs matched` 模拟 YouTube 缺少地址，用真实 B 站网络匹配并下载同一样片，得到 29,794,370 字节，解码约 635 秒。这不代表 YouTube 原站下载成功。
+- `node --test tests/download.test.cjs tests/youtube-download.test.cjs` 覆盖纯音频备选、小文件优先、音质优先、音频码率、大小上限、原生 MP3 和访问拒绝。YouTube 相关选源使用模拟 HTTP 响应。原站实测状态见 [GitHub Actions](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions)。未验证 Android 真机落盘和复播。
+- Doctor 1.0.1 的 `check bili BV1Jy1UziEvn standard` 返回 `MP4` 和 `29.8MB`，为媒体长度预检。保存时写入的标签和封面可能影响最终大小。
+
+## 4.3.2 历史测速
 
 B 站立即复播的两轮实测都更快。首次搜索、首次取源波动较大，暂不判断稳定提速。YouTube 原站访问受限，下面的 YouTube 数字来自本地模拟。计时到插件交还音源为止，未测 Android 播放器首次出声。
 

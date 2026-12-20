@@ -2,7 +2,7 @@
 
 // Each run uses fresh, isolated copies of the release plugins. Search rows
 // are text only. Never return response bodies, song metadata or media URLs.
-const version="1.0.0";
+const version="1.0.1";
 const ax=require("axios"),client=ax.default||ax;
 const example={B:"BV1Jy1UziEvn",Y:"aqz-KE-bpKQ"};
 const names={B:"B站",Y:"YT",L:"歌词",M:"同曲"};
@@ -177,7 +177,7 @@ async function inspect(kind,cmd){
    let timer;
    try{
      const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),Math.max(0,deadline-t));});
-     entry.code=await Promise.race([Promise.resolve().then(fn),timeout]);
+     entry.code=await Promise.race([Promise.resolve().then(()=>fn(entry)),timeout]);
    }catch(e){
      entry.code=reason(e,trace);
      if(e&&e.cooldown>0&&blocked(entry.code)){
@@ -210,13 +210,14 @@ async function inspect(kind,cmd){
      if(cmd.speed&&steps[0].code==="OK")await step("again","重复搜",search);
    }
    const item=cmd.item||{id:kind==="M"?"testVid430a":example[kind]};
-   const play=async()=>{
+   const play=async entry=>{
      const src=await plugin.getMediaSource(item,cmd.quality);
      if(!src||!src.url)return "NO_SOURCE";
      if(kind==="M"&&(src.sourcePlatform!=="bilibili"||src.sourceId!==example.B))return "WRONG_ID";
      if(src.streamOnly)return "STREAM";
      if(src.fullLengthChecked===false||src.headers&&src.headers.Range)return "PARTIAL";
-     if(!src.size)return "NO_SOURCE";
+     if(!Number.isSafeInteger(src.size)||src.size<=0)return "NO_SOURCE";
+     entry.volume=src.size<100000?"<0.1MB":(src.size/1000000).toFixed(1)+"MB";
      return src.audioInfo&&src.audioInfo.includesVideo?"MP4":"AUDIO";
    };
    await step("probe",kind==="M"?"模拟匹配":"取源",play);
@@ -230,12 +231,12 @@ function rows(cmd,groups){
  const items=[],lines=["MusicFree Doctor "+version+" · "+new Date(stamp).toISOString(),
    (cmd.item?"指定ID"+(cmd.item.p?" p"+cmd.item.p:""):cmd.kinds[0]==="M"?"模拟缺地址":cmd.kinds[0]==="L"?"歌词样本":cmd.speed?"速度样本":"公开样片")+" · "+cmd.quality+" · ms"];
  for(const g of groups){
-   lines.push(g.kind+"@"+g.core+" "+g.steps.map(s=>s.key+"="+s.code+"/"+s.ms).join(" "));
+   lines.push(g.kind+"@"+g.core+" "+g.steps.map(s=>s.key+"="+s.code+"/"+s.ms+(s.volume?" "+s.volume:"")).join(" "));
    if(g.hops.length)lines.push(g.hops.join(" "));
    for(const step of g.steps){
      const label=labels[step.code]||step.code;
      const type=step.code==="OK"?"✓":step.code==="SKIP"?"–":["MP4","AUDIO"].includes(step.code)?"✓":"!";
-     items.push({title:type+" "+names[g.kind]+" "+step.title,artist:label+" · "+step.ms+" ms"});
+     items.push({title:type+" "+names[g.kind]+" "+step.title,artist:label+(step.volume?" · "+step.volume:"")+" · "+step.ms+" ms"});
    }
  }
  items.unshift({title:"复制诊断报告",artist:"点右侧 ⋯ → 专辑，勿点播放",album:lines.join("\n")});

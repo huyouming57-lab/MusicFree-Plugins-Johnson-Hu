@@ -12,7 +12,7 @@
 https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins-4.json
 ```
 
-## 主分支订阅 · bilibili 和 Youtube 4.3.2
+## 主分支订阅 · bilibili 和 Youtube 4.4.0
 
 **先备份歌单。** 已有主分支订阅时，直接同步即可。新装时复制下面的地址，在「插件管理」选「添加插件」→「从网络地址安装」。也可从「订阅源管理」添加地址后同步。
 
@@ -22,19 +22,27 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 | 单独安装 | 版本 | 本次变化 |
 | --- | --- | --- |
-| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.3.2 | 复用搜索排序，减少单分 P 链接取源和复播请求 |
-| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.3.2 | 加快搜索页解析，减少短时复播和缺地址时的等待 |
+| [bilibili](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/bilibili.js) | 4.4.0 | 四档优先纯音频，兼容下载先试小档有声 MP4 |
+| [Youtube](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/Youtube.js) | 4.4.0 | 按大小选择备用视频，同曲回退也使用省空间策略 |
 | [LRCLIB](https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/LRCLIB.js) | 3.1.0 | 保持原版，支持自动取词、手动关联和时间偏移 |
 
 [手机导入页](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site) 沿用原有访问权限。无法打开时可直接使用上面的公开地址，或下载仓库中的 JS 在本地安装。平台名、原始 ID 与分 P 保持不变。其他平台仍需对应插件。
 
 ### 更新后怎么用
 
-1. 同步主分支订阅，确认 **Youtube 和 bilibili 都为 4.3.2**。保留现有歌单和已下载文件。
+1. 同步主分支订阅，确认 **Youtube 和 bilibili 都为 4.4.0**。保留现有歌单和已下载文件。
 2. 打开「设置」→「下载」→「下载音质」，直接选低、标准、高或超高。**取消之前失败的任务并新建下载**，避免继续使用原先的音质或残留分片。
 3. 优先用 Wi-Fi 测试一首。原版播放与下载使用同一个插件接口，四档兼容意味着播放也可能传输视频。音质是全局设置，实际码率取决于原文件。
 
-### 4.3.2 响应速度
+### 如何节省空间
+
+两个音源的「节省存储空间」默认开启。**要恢复 4.3.2 的音质优先顺序，在相应插件设置里将 `saveSpace` 填为 `false`**。留空或填 `true` 可重新开启。播放和下载使用同一选源规则。旧文件、队列中已解析的地址不会自动改变。建议先在一首未下载的歌曲上试用。
+
+MusicFree v1.0.0 根据文件头识别扩展名。有些 `.m4a` 是纯音频，有些包含画面。文件体积取决于时长和音视频总码率。插件只选平台已有的音源，无法将 AAC 直接变成 MP3。遇到可用且体积合适的原生 MP3，Youtube 可以优先选择。没有原生 MP3 时仍保留真实格式。
+
+[Doctor 1.0.1](DOCTOR.md) 可以预估大小，例如搜索 `check bili BV1Jy1UziEvn standard`。它使用默认设置。结果中 `AUDIO` 代表纯音频，`MP4` 代表兼容文件，可能含视频。
+
+### 搜索与复播
 
 无需更改设置。两个插件都能复用全角与半角英文字母、数字不同的相同关键词。直接视频 ID 保持大小写，原歌单、四档音质和替代源开关不变。
 
@@ -44,15 +52,17 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 ### B 站
 
-| App 下载音质 | 单文件候选顺序（视频 qn） | 同一测试样本的实际结果 |
-| --- | --- | --- |
-| 低 | 16 | 64 kbps，29.8 MB |
-| 标准 | 64、16 | 185 kbps，87.9 MB |
-| 高 | 64、16 | 185 kbps，87.9 MB |
-| 超高 | 80、64、16 | 185 kbps，87.9 MB |
+先查当前分 P 的纯音频。默认模式下，首选音频不兼容时，时间允许会再查一条不同的纯音频。仍然无法取得可下载音源才尝试下表中的兼容视频文件。关闭节省空间时，低档沿用 4.3.2 直接取兼容文件的行为。
 
-- 不用再把插件设置与 App 档位逐一配对。旧的 low、standard、high、super 变量值升级后均按自动模式处理。若以前将 `mp4Quality` 设成 `off`，清空或改成 `auto` 即可恢复兼容下载。
-- 除低档保留兼容单文件外，优先检查符合音质的完整纯音频。单文件不兼容时可降档，始终保留原分 P。视频 qn 不等于音频码率，不同档可能取得同一个文件。高档可能比低档多用数倍流量，部分文件显示 m4a 也可能含视频。
+| App 下载音质 | 默认视频候选顺序（qn） | 关闭省空间时 |
+| --- | --- | --- |
+| 低 | 16 | 16 |
+| 标准或高 | 16、64 | 64、16 |
+| 超高 | 16、64、80 | 80、64、16 |
+
+同一段 635 秒公开样片的标准档从 87.85 MB 降为 29.79 MB，音频码率从约 185 降至 64 kbps，仍含视频。qn 表示视频档位，实际文件大小取决于平台返回内容。不同音质可能得到相同文件。
+
+- 若以前将 `mp4Quality` 设成 `off`，清空或改成 `auto` 即可恢复兼容下载。
 - 将 `maxMp4MB` 填为 `100` 可排除大于 100 MB 的兼容 MP4，留空不限。所有候选都受此上限约束。若只要纯音频，设置 `mp4Quality` 为 `off`，原版下载可能再次出现 567。
 - 插件用音轨平均码率粗分档。低于 96 kbps 为低，96 起为标准，160 起为高，256 起为超高。未知码率保守标为低，DASH 使用平台音频带宽估计。多声道的总音频码率不代表每声道质量。应用可能继续尝试其他档，插件无法在原版中弹出逐曲确认。
 - 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后执行 `node tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
@@ -70,7 +80,7 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 ### YouTube 登录与下载
 
-公开内容优先使用纯音频。选择高档时保留同一视频的低码率音轨。如果分段探测通过，但文件长度异常、只支持片段或返回了错误网页，会继续检查其他兼容候选。预检不能保证后续完整传输。允许时也可尝试有声 MP4，将 `allowMuxed` 填为 `false` 即可关闭。原版无法保存 HLS 或 DASH 清单。
+公开内容优先使用纯音频。必须回退到有声视频时，优先使用平台给出的文件字节数，缺失时参考总码率与时长。较大视频不会抢先替代仍在预检的小文件。选择高档时保留同一视频的低码率音轨。如果分段探测通过，但文件长度异常、只支持片段或返回了错误网页，会继续检查其他兼容候选。预检不能保证后续完整传输。允许时也可尝试有声 MP4，将 `allowMuxed` 填为 `false` 即可关闭。原版无法保存 HLS 或 DASH 清单。
 
 如果在手机上仍只有低档能下载，可在 **Youtube 插件变量**中将 `preferLow` 填为 `true`。这样只让 Youtube 优先低档，B 站仍按全局设置下载。此选项也影响 Youtube 播放。留空或填 `false` 恢复按 App 音质选择。低档回退不会提升音质。
 
@@ -78,7 +88,7 @@ https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/m
 
 ### 回滚与可选补丁
 
-暂停订阅同步，备份后从[上一版 4.3.1](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/dc78160f48b2bc02860a1bfafcab46d31aba68de)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
+暂停订阅同步，备份后从[上一版 4.3.2](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/8d3e0d428b6f4f6435de9881f42e9b80d57c1b97)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
 
 [下载首请求及拖动](MusicFree-v1.0.0-download.patch) · [安全续传与仅清单提前结束](MusicFree-v1.0.0-safe-resume.patch) · [打开 YouTube 原视频](MusicFree-v1.0.0-youtube-open.patch)
 

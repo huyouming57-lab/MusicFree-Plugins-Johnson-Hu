@@ -58,7 +58,7 @@ test("reject truncated, multi-segment and silent MP4",async()=>{
   for(const opts of [{partial:true},{split:true},{silent:true}]){
     const f=fixture(opts);
     await assert.rejects(f.run("low"));
-    assert.deepEqual(f.calls.filter(x=>typeof x==="number"),[1]);
+    assert.deepEqual(f.calls.filter(x=>typeof x==="number"),[16,1]);
   }
 });
 test("audio-only option preserves low bitrate streaming",async()=>{
@@ -75,7 +75,7 @@ function indexMovie(opts={}) {
   const file=Buffer.concat([box("ftyp",Buffer.from("isom")),box("moov",track("vide"),box("trak",
     box("mdia",mdhd,box("hdlr",Buffer.alloc(8),Buffer.from("soun")),
       box("minf",box("stbl",box("stsd",num(0),num(1),entry)))))),box("mdat",Buffer.alloc(1000))]);
-  const calls=[], variables={...opts.settings};
+  const calls=[], variables=opts.settings||{};
   const http={
     async head(url,c) {
       assert(!c.headers.Range);
@@ -88,7 +88,8 @@ function indexMovie(opts={}) {
         assert.equal(c.params.cid,22);
         if(c.params.fnval===16) return wrap({dash:{audio:[{baseUrl:audio,bandwidth:185000}]}});
         calls.push(c.params.qn);
-        if(opts.refuse && c.params.qn>16) throw Object.assign(Error(),{response:{status:429}});
+        if(opts.refuse) throw Object.assign(Error(),{response:{status:429}});
+        if(opts.noSmall && c.params.qn===16)return wrap({format:"flv",durl:[]});
         if(opts.onlyLow && c.params.qn!==16)return wrap({format:"flv",durl:[]});
         return wrap({cid:opts.cid||22,quality:opts.qn||64,format:opts.format||"mp4720",timelength:630000,
           durl:[{url:mp4,size:file.length,length:630000}]});
@@ -106,7 +107,7 @@ function indexMovie(opts={}) {
 }
 test("legacy slot values for high and super read the AAC average rate, not total size or video qn",async()=>{
   for(const [quality,qn] of [["high",64],["super",80],["standard",64]]){
-    const movie=indexMovie({settings:{mp4Quality:quality}});
+    const movie=indexMovie({settings:{mp4Quality:quality,saveSpace:"false"}});
     const file=await movie.run(quality);
     assert.deepEqual(movie.calls,["audio",qn,"movie"]);
     assert.equal(file.url,mp4);
@@ -117,7 +118,7 @@ test("legacy slot values for high and super read the AAC average rate, not total
   }
 });
 test("prefer verified direct audio over extra video, keep low available",async()=>{
-  const f=indexMovie({direct:true});
+  const f=indexMovie({direct:true,settings:{saveSpace:"false"}});
   assert.equal((await f.run("high")).url,audio);
   assert.deepEqual(f.calls,["audio"]);
   assert.equal((await f.run("low")).url,mp4);
@@ -138,9 +139,9 @@ test("respect cap before fetching video, reject mismatched part, duration and un
     await assert.rejects(indexMovie(opts).run("high"));
   }
 });
-test("default app selection checks a complete source for every quality, even after upgrading old slots",async()=>{
+test("the original quality-first order remains selectable even with legacy slot values",async()=>{
   for(const settings of [{},{mp4Quality:""},{mp4Quality:"low"},{mp4Quality:"high"}]){
-    const f=indexMovie({settings});
+    const f=indexMovie({settings:{...settings,saveSpace:"false"}});
     for(const q of ["low","standard","high","super"]){
       const s=await f.run(q);
       assert.equal(s.url,mp4);
@@ -151,7 +152,7 @@ test("default app selection checks a complete source for every quality, even aft
   }
 });
 test("unsupported high containers fall back to the exact same part at low without inflating the rate",async()=>{
-  const f=indexMovie({onlyLow:true,rate:64000,format:"mp4",qn:16});
+  const f=indexMovie({settings:{saveSpace:"false"},onlyLow:true,rate:64000,format:"mp4",qn:16});
   const s=await f.run("super");
   assert.deepEqual(f.calls,["audio",80,64,16,"movie"]);
   assert.equal(s.quality,"low");
@@ -162,8 +163,69 @@ test("refusal prevents all compatibility downshifts, while users can turn video 
   const f=indexMovie({refuse:true});
   await assert.rejects(f.run("super"),/429/);
   await assert.rejects(f.run("low"),/429/);
-  assert.deepEqual(f.calls,["audio",80]);
+  assert.deepEqual(f.calls,["audio",16]);
   const pure=indexMovie({settings:{mp4Quality:"off"}});
   for(const q of ["standard","high","super","low"])assert.equal((await pure.run(q)).url,audio);
   assert.deepEqual(pure.calls,[]);
+});
+
+test("all four defaults try complete audio first and use small MP4 only if needed",async()=>{
+  for(const q of ["low","standard","high","super"]){
+    const direct=indexMovie({direct:true});
+    const src=await direct.run(q);
+    assert.deepEqual(direct.calls,["audio"]);
+    assert.equal(src.url,audio);
+    assert.equal(src.audioInfo.includesVideo,false);
+    assert(!src.headers.Range);
+    const compact=indexMovie({qn:16,rate:64000});
+    const fallback=await compact.run(q);
+    assert.deepEqual(compact.calls,["audio",16,"movie"]);
+    assert.equal(fallback.audioInfo.requestedQuality,q);
+    assert.equal(fallback.audioInfo.requestedQn,16);
+    assert.equal(fallback.quality,"low");
+    assert(fallback.audioInfo.includesVideo);
+  }
+});
+test("small video unavailable permits larger same-part fallback, and cache respects changing the setting",async()=>{
+  const f=indexMovie({noSmall:true});
+  assert.equal((await f.run("super")).audioInfo.requestedQn,64);
+  assert.deepEqual(f.calls,["audio",16,64,"movie"]);
+  const settings={};
+  const item=indexMovie({settings});
+  assert.equal((await item.run("high")).audioInfo.requestedQn,16);
+  settings.saveSpace="false";
+  assert.equal((await item.run("high")).audioInfo.requestedQn,64);
+  settings.saveSpace="";
+  assert.equal((await item.run("high")).audioInfo.requestedQn,16);
+});
+test("a second pure track can avoid video, but never retry a refused request",async()=>{
+  for(const firstStatus of [567,403,429]){
+    const mod={exports:{}},calls=[];
+    const http={
+      async head(url,c){
+        calls.push(url);assert(!c.headers.Range);
+        return {status:url===audio?firstStatus:200,headers:{"content-length":"9000","content-type":"audio/mp4"}};
+      },
+      async get(url,c){
+        if(url.endsWith("/playurl")){
+          assert.equal(c.params.fnval,16);
+          return wrap({dash:{audio:[{baseUrl:audio,bandwidth:192000},
+            {baseUrl:audio+"?small",bandwidth:64000}]}});
+        }
+        assert.equal(c.headers.Range,"bytes=0-511");
+        return {status:206,headers:{"content-type":"audio/mp4","content-range":"bytes 0-511/9000"},data:Buffer.alloc(512)};
+      }
+    };
+    Function("require","module","env",source)(()=>http,mod,{getUserVariables:()=>({})});
+    const job=mod.exports.getMediaSource({id,cid:22},"high");
+    if(firstStatus===567){
+      const out=await job;
+      assert.equal(out.url,audio+"?small");
+      assert.equal(out.quality,"low");assert(!out.headers.Range);
+      assert.deepEqual(calls,[audio,audio+"?small"]);
+    }else{
+      await assert.rejects(job,new RegExp(String(firstStatus)));
+      assert.deepEqual(calls,[audio]);
+    }
+  }
 });
