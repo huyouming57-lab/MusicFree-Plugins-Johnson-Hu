@@ -7,7 +7,7 @@
 
 ## How to get to it (user POV)
 
-按 [手机自检说明](../../../../DOCTOR.md) 单独安装 MusicFreeDoctor.js，单曲搜索 `check`，切换到 Doctor，点首行右侧「⋯」→「专辑」。核对粘贴时间和三组状态。下拉刷新检查时间更新。
+按 [手机自检说明](../../../../docs/DOCTOR.md) 单独安装 MusicFreeDoctor.js，单曲搜索 `check`，切换到 Doctor，点首行右侧「⋯」→「专辑」。核对粘贴时间和三组状态。下拉刷新检查时间更新。
 
 ## Driving it with verify-musicfree
 

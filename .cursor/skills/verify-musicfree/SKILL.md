@@ -23,7 +23,7 @@ description: 验证 MusicFree Android 插件的公开 JS 接口和订阅安装�
 - 用 `node tools/verify.cjs app` 跑上述检查、官方源码和 25 秒合成音频。要求回归零跳过，并检查 host 下两平台各四个档位、三个搜索结果、两个播放源、一次歌词拖动。
 - 用 `node tools/verify.cjs bench` 单独对比固定网络延迟，按场景记录时间和请求数变化。优化前后各保留一份报告。任何增加都会触发 FAIL，先评估原因再决定是否接纳。基线变更需单独审阅。
 - 按地图选择 `node tools/verify.cjs youtube`、`node tools/verify.cjs bilibili`、`node tools/verify.cjs matched`。这些命令联网且会传输完整文件。出现登录、限流或真人验证时保留受阻证据，停止重复请求。不传登录信息或个人歌单。
-- 失败时根据 JSON 的 command 或下方地图的命令在本地复现。不要发布未筛选的日志。基线、升级流程和 CI 入口见 [测试说明](../../../VERIFICATION.md)。
+- 失败时根据 JSON 的 command 或下方地图的命令在本地复现。不要发布未筛选的日志。基线、升级流程和 CI 入口见 [测试说明](../../../docs/VERIFICATION.md)。
 
 ## Evidence
 

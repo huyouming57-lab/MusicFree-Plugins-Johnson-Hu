@@ -2,7 +2,7 @@
 
 Start with the [verify-musicfree skill](.cursor/skills/verify-musicfree/SKILL.md) and its feature map.
 Run `node tools/verify.cjs doctor` then `npm test` with Node 24. Before release, run
-`node tools/verify.cjs app` and the relevant online profiles per [VERIFICATION.md](VERIFICATION.md).
+`node tools/verify.cjs app` and the relevant online profiles per [VERIFICATION.md](docs/VERIFICATION.md).
 Keep each report and distinguish access blocks from verified media and failed checks.
 Use the underlying checks below for focused diagnosis at the repository root.
 

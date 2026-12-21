@@ -104,7 +104,7 @@ B 站立即复播的两轮实测都更快。首次搜索、首次取源波动较
 
 # MusicFree Android v1.0.0 · 4.2.1 下载验证
 
-2026-12-14 · bilibili 4.2.1、Youtube 4.2.1、LRCLIB 3.1.0 · [插件实现](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/a4e1404c31dbdb439475cbb5ca899e5b449fb868) · [安装和回滚](README.md) · [联网复测](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/workflows/musicfree.yml)
+2026-12-14 · bilibili 4.2.1、Youtube 4.2.1、LRCLIB 3.1.0 · [插件实现](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/a4e1404c31dbdb439475cbb5ca899e5b449fb868) · [安装和回滚](../README.md) · [联网复测](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/workflows/musicfree.yml)
 
 **复现条件**　使用 Node 运行官方 v1.0.0 的 resolveDownloadSource，访客网络，未设置插件变量。模拟官方原生下载器移除初始 Range。旧版测试曾把 mp4Quality 手动设为 high，只验证了指定档位。4.2.1 的自动检查改为默认设置验证四档，单独测试关闭视频的行为。
 
@@ -141,7 +141,7 @@ YouTube 接口没有官方账号会话。访客要求登录或身份验证时停
 
 **部分通过。** B 站样本的高档下载已经取得更高码率的完整音轨。YouTube 访客请求在验证阶段停止。尚未完成官方 APK 真机、断网重启或大规模真实曲库验收。[Issue #3](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/3) 继续跟踪。
 
-[上版基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9) · [本次插件源码](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/bad95759883acb9576fd138a0557de49efe09326) · [独立验证任务](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49307872618) · [订阅、单装、导入页与回滚](README.md)
+[上版基线](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/1fd883419b22fb7f28e4e8742456d891a01512d9) · [本次插件源码](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/bad95759883acb9576fd138a0557de49efe09326) · [独立验证任务](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions/runs/49307872618) · [订阅、单装、导入页与回滚](../README.md)
 
 ## 公开样本实测
 
@@ -217,7 +217,7 @@ YouTube 接口没有官方账号会话。访客要求登录或身份验证时停
 
 ### 官方版下载限制
 
-[音源选择](https://github.com/maotoumao/MusicFree/blob/v1.0.0/src/core/download/transfer/source.ts) 排除 HLS 和 DASH 清单。[原生下载器](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt) 在首次下载时移除调用方的 Range，仅续传时自己设置。预览插件不能覆盖原生逻辑。仓库现有[可选补丁](patches/MusicFree-v1.0.0-download.patch)通过对 v1.0.0 源码的 git apply --check，尚未编译和真机验证。测试中没有修改官方 APK。
+[音源选择](https://github.com/maotoumao/MusicFree/blob/v1.0.0/src/core/download/transfer/source.ts) 排除 HLS 和 DASH 清单。[原生下载器](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt) 在首次下载时移除调用方的 Range，仅续传时自己设置。预览插件不能覆盖原生逻辑。仓库现有[可选补丁](../patches/MusicFree-v1.0.0-download.patch)通过对 v1.0.0 源码的 git apply --check，尚未编译和真机验证。测试中没有修改官方 APK。
 
 ## 复现
 

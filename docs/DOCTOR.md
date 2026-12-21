@@ -4,7 +4,7 @@
 
 ## 安装和复制报告
 
-1. 打开「插件管理」→「添加插件」→「从网络地址安装」，粘贴以下整行地址并启用 **Doctor**。如果手机连不上 GitHub Raw，可先下载 [MusicFreeDoctor.js](MusicFreeDoctor.js)，再从本地安装。
+1. 打开「插件管理」→「添加插件」→「从网络地址安装」，粘贴以下整行地址并启用 **Doctor**。如果手机连不上 GitHub Raw，可先下载 [MusicFreeDoctor.js](../MusicFreeDoctor.js)，再从本地安装。
 
 ```text
 https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/MusicFreeDoctor.js
@@ -55,4 +55,4 @@ MusicFree 版本和出问题的插件版本：
 
 ## 维护
 
-源码入口为 [tools/doctor-core.js](tools/doctor-core.js)。更新内置插件后同步修改 Doctor 版本和本文说明，运行 `node tools/sync.cjs` 生成独立 JS，再按[验收步骤](.cursor/skills/verify-musicfree/features/doctor.md)检查。手机端在「插件管理」中单独更新 Doctor。
+源码入口为 [tools/doctor-core.js](../tools/doctor-core.js)。更新内置插件后同步修改 Doctor 版本和本文说明，运行 `node tools/sync.cjs` 生成独立 JS，再按[验收步骤](../.cursor/skills/verify-musicfree/features/doctor.md)检查。手机端在「插件管理」中单独更新 Doctor。
