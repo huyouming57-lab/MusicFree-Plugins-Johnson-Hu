@@ -1,8 +1,5 @@
 name: MusicFree
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       profile:
@@ -11,8 +8,6 @@ on:
         default: standard
         type: choice
         options: [standard, offline, bench, app, youtube, bilibili, matched, all]
-  schedule:
-    - cron: '17 6 * * 1'
 permissions:
   contents: read
 jobs:
@@ -28,8 +23,6 @@ jobs:
       matrix:
         profile: >-
           ${{ fromJSON(
-            github.event_name == 'pull_request' && '["offline","app"]' ||
-            github.event_name != 'workflow_dispatch' && '["offline","app","youtube","bilibili"]' ||
             inputs.profile == 'all' && '["offline","app","youtube","bilibili","matched"]' ||
             inputs.profile == 'standard' && '["offline","app"]' ||
             format('["{0}"]', inputs.profile)
