@@ -217,7 +217,7 @@ YouTube 接口没有官方账号会话。访客要求登录或身份验证时停
 
 ### 官方版下载限制
 
-[音源选择](https://github.com/maotoumao/MusicFree/blob/v1.0.0/src/core/download/transfer/source.ts) 排除 HLS 和 DASH 清单。[原生下载器](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt) 在首次下载时移除调用方的 Range，仅续传时自己设置。预览插件不能覆盖原生逻辑。仓库现有[可选补丁](MusicFree-v1.0.0-download.patch)通过对 v1.0.0 源码的 git apply --check，尚未编译和真机验证。测试中没有修改官方 APK。
+[音源选择](https://github.com/maotoumao/MusicFree/blob/v1.0.0/src/core/download/transfer/source.ts) 排除 HLS 和 DASH 清单。[原生下载器](https://github.com/maotoumao/MusicFree/blob/v1.0.0/android/app/src/main/java/fun/upup/musicfree/download/DownloadEngine.kt) 在首次下载时移除调用方的 Range，仅续传时自己设置。预览插件不能覆盖原生逻辑。仓库现有[可选补丁](patches/MusicFree-v1.0.0-download.patch)通过对 v1.0.0 源码的 git apply --check，尚未编译和真机验证。测试中没有修改官方 APK。
 
 ## 复现
 
@@ -225,15 +225,15 @@ YouTube 接口没有官方账号会话。访客要求登录或身份验证时停
 
 ```sh
 node tools/sync.cjs --check
-node test.cjs
-MUSICFREE_PARSER=/path/to/MusicFree/src/core/lyric/parser.ts node --test youtube-player.test.cjs youtube-retry.test.cjs tests/*.test.cjs
+node tests/contracts.cjs
+MUSICFREE_PARSER=/path/to/MusicFree/src/core/lyric/parser.ts node --test tests/*.test.cjs
 ```
 
 网络测试需要 FFmpeg、FFprobe 和下列测试依赖。两个脚本分开执行。失败返回非零退出码，保持失败状态便于定位。请勿在工单中附带凭据、签名链接或私人歌单。
 
 ```sh
 npm install --ignore-scripts --no-save --no-audit --no-fund axios@1.21.1 dayjs@1.11.23 he@1.2.0 crypto-js@4.2.0
-node youtube-online.cjs
+node tests/youtube-online.cjs
 node tests/live.cjs
 ```
 

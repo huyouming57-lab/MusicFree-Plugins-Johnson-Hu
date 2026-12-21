@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const code = fs.readFileSync(process.env.YOUTUBE_TEST_FILE || path.join(__dirname,"Youtube.js"),"utf8");
+const code = fs.readFileSync(process.env.YOUTUBE_TEST_FILE || path.join(__dirname,"..","Youtube.js"),"utf8");
 const id="testVid312a";
 const url="https://cdn.googlevideo.com/videoplayback?itag=18";
 const audio={url:url+"&audio=1",mimeType:"audio/mp4",bitrate:128000};

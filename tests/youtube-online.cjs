@@ -6,10 +6,10 @@ const {spawnSync} = require("node:child_process");
 // This job measures the original recording only. An alternate success must
 // never be counted as a YouTube download.
 const mod={exports:{}};
-const code=require("node:fs").readFileSync(require.resolve("./Youtube.js"),"utf8");
+const code=require("node:fs").readFileSync(require.resolve("../Youtube.js"),"utf8");
 Function("module","require","env",code)(mod,require,{getUserVariables:()=>({biliFallback:"off"})});
 const plugin=mod.exports;
-const {fullFile}=require("./tests/full-file.cjs");
+const {fullFile}=require("./full-file.cjs");
 const id="aqz-KE-bpKQ";
 const started=Date.now();
 let failed=false,blocked=false;

@@ -180,13 +180,19 @@ async function drive(tmp) {
   ]);
   const tone = fs.readFileSync(target);
   axios.defaults.adapter = transport(tone);
-  for (const { name, version } of require("../../plugins.json").plugins) {
+  for (const { name, version, url, author } of require("../../plugins-5.json").plugins) {
     const plugin = app.compile(
-      fs.readFileSync(name + ".js", "utf8"),
+      fs.readFileSync(path.basename(new URL(url).pathname), "utf8"),
       app.createSandboxEnv(() => ({})),
     ).definition;
     assert.equal(plugin.platform, name);
     assert.equal(plugin.version, version);
+    assert.equal(plugin.author, author);
+    if (name === "Doctor" || name === "Audiomack") {
+      assert.equal(typeof plugin.search, "function");
+      console.log(name + "-load PASS");
+      continue;
+    }
     const item = (await plugin.search("Band - Song", 1, name === "LRCLIB" ? "lyric" : "music")).data[0];
     assert.equal(item.id, { bilibili: bv, Youtube: yid, LRCLIB: "lrclib2:77" }[name]);
     console.log(name + "-search PASS");

@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MusicFree 插件站 · Johnson Hu</title>
+<title>MusicFree 五款插件 · Johnson Hu</title>
+<meta name="description" content="复制 MusicFree 安卓版订阅，或单独下载 bilibili、YouTube、LRCLIB、Audiomack 和 Doctor。">
 <style>
 *{box-sizing:border-box}body{margin:0;color:#171724;background:#f6f7fb;font:1rem/1.6 system-ui,sans-serif}
 main{width:min(960px,92%);margin:auto}header,footer,.row,.actions,.meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -33,15 +34,38 @@ footer{padding:26px 0 38px;color:#68667b}#notice{position:fixed;bottom:22px;left
 .choices div{background:#f5f3ff;border-radius:12px;padding:14px 18px}.choices strong{color:#40299b}.choices p{margin:6px 0 0}
 code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;color:#704313;border-left:3px solid #d9842a;padding-left:12px}
 #notice{pointer-events:none}button:focus-visible,a:focus-visible{outline:3px solid #997afa;outline-offset:3px}
+.hero p{max-width:57%}.hero .kicker{font-size:.875rem}
+.hero button{min-height:48px}.hero h1{letter-spacing:-.03em}
+#install{scroll-margin-top:12px}.row .note{font-size:1rem}
+.actions>*{min-height:44px}.other{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.other button{flex:1;min-width:min(100%,210px)}
+#doctor{scroll-margin-top:18px}.row:target{background:#f9f8ff}
+#list+.tip{font-size:.94rem;color:#48445c;margin:12px 0}
+@media(max-width:740px){.hero p{max-width:80%}.row{padding-block:18px}}
+@media(max-width:480px){.hero p{max-width:96%}.hero .record{right:-148px;top:-88px}.hero button{padding-inline:16px}.actions>*{padding-inline:10px}.hero a{display:inline-block;margin:8px 0 0 10px}footer{flex-wrap:wrap}}
+@media(max-width:375px){.hero{padding:24px 16px}.hero a{margin-left:6px}.hero button{padding-inline:12px}.row .meta{gap:10px}}
 </style>
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
-<div class="hero"><div class="record"></div><div class="kicker">ANDROID · v1.0.0</div>
+<div class="hero"><div class="record"></div><div class="kicker">ANDROID v1.0.0 · JOHNSON HU</div>
 <h1>MusicFree 插件站</h1>
-<p>一次导入 bilibili、Youtube、LRCLIB 和 Audiomack。已有三款订阅？只需在下方单独安装 Audiomack。</p>
-<button id="copy">复制四款订阅地址</button><a href="#install">如何导入</a></div>
+<p>一次安装 bilibili、YouTube、Audiomack 三个音源、LRCLIB 同步歌词和 Doctor 故障诊断。</p>
+<button id="copy">复制五款订阅地址</button><a href="#install">如何导入</a></div>
 <h2>单独安装</h2>
 <section id="list"></section>
+<p class="tip">已经装好四款？单独添加 Doctor 即可。在 MusicFree 搜索 <code>check</code>，选择 Doctor 查看结果。<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/DOCTOR.md">查看诊断说明</a></p>
+<h2>安装与更新</h2>
+<section id="install">
+<details open><summary>如何导入五款插件？</summary>
+<ol><li>点击页面顶部的「复制五款订阅地址」。</li><li>打开 MusicFree 的「插件管理」，在「订阅源管理」里添加地址并同步。也可在「添加插件」中选择「从网络地址安装」。</li><li>只装某一款时，复制对应链接，或下载 JS 后从本地安装。</li></ol></details>
+<details open><summary>保留原订阅</summary>
+<p>四款包含三个音源和 LRCLIB。三款包含 bilibili、YouTube 和 LRCLIB。已使用五款订阅时无需再添加。</p>
+<div class="other"><button id="four">复制四款订阅地址</button><button id="stable">复制三款订阅地址</button></div></details>
+<details><summary>如何恢复旧版？</summary><p>暂停订阅同步，备份歌单。从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3d83e7ee68b4530fc6dd5e98f976fab69987ac07">上一版</a>下载两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</p></details>
+<details><summary>哪些功能已经验证？</summary><p>四档选源、完整解码和歌词跳转均有模拟测试。在线报告单独记录各平台的实测结果。测试服务器可能遇到 YouTube 真人验证，手机实际出声和断网复播仍需在设备上确认。</p>
+<p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
+<details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
+</section>
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
@@ -58,16 +82,7 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <div class="yt"><input id="video" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="粘贴 11 位 ID 或视频链接"><a id="openVideo" class="action" rel="noreferrer" aria-disabled="true">打开 YouTube</a></div>
 <div class="note" role="status" id="videoHint"></div>
 </section>
-<h2>安装与验证</h2>
-<section id="install">
-<details open><summary>如何导入或恢复旧版？</summary>
-<ol><li>复制页面顶部的四款订阅地址。只需要 bilibili、Youtube 和 LRCLIB 时，使用下方的原三款订阅地址。</li><li>在 MusicFree「插件管理」选择「添加插件」，再选「从网络地址安装」。粘贴后确认安装。也可以在「订阅源管理」中添加地址，方便日后同步。原三款订阅不会自动添加 Audiomack。</li><li>回滚时暂停订阅同步，下载<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3d83e7ee68b4530fc6dd5e98f976fab69987ac07">上个版本</a>的两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</li></ol>
-<button id="stable">复制原三款订阅地址</button></details>
-<details><summary>哪些功能已经验证？</summary><p>四档选源、完整解码和歌词跳转均有模拟测试。在线报告单独记录各平台的实测结果。测试服务器可能遇到 YouTube 真人验证，手机实际出声和断网复播仍需在设备上确认。</p>
-<p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/TEST_REPORT.md">查看实测数据</a></p></details>
-<details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
-</section>
-<footer>Johnson Hu · MusicFree 插件站<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues/3">开发与反馈</a></footer>
+<footer>Johnson Hu · MusicFree 插件站<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/issues">开发与反馈</a></footer>
 </main><div role="status" id="notice"></div>
 <script>
 const base="https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/";
@@ -82,7 +97,8 @@ async function copy(url){
     timer=setTimeout(()=>notice.textContent="",2300);
   }catch{window.prompt("请长按复制链接",url)}
 }
-document.querySelector("#copy").onclick=()=>copy(release+"plugins-4.json");
+document.querySelector("#copy").onclick=()=>copy(release+"plugins-5.json");
+document.querySelector("#four").onclick=()=>copy(release+"plugins-4.json");
 document.querySelector("#stable").onclick=()=>copy(release+"plugins.json");
 const video=document.querySelector("#video"), openVideo=document.querySelector("#openVideo");
 function officialId(text){
@@ -106,15 +122,16 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.5.0","先选 MP3，再选纯音频 M4A，保留小档视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.5.0","先选 MP3，再选纯音频 M4A，按大小选择备用视频","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["bilibili","4.5.0","搜索、播放和下载，支持分 P 视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.5.0","搜索、播放和下载，可关闭跨站同曲匹配","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
   ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>'],
-  ["Audiomack","0.1.1","原版插件，支持歌曲、专辑、歌单和歌手搜索","#fff1d6","#a95a00",'<path d="M2 16h3l2-7 3 12 4-17 3 20 3-13 2 5h4"/>',"Audiomack_0.1.1_12thNOV2026.js"]
+  ["Audiomack","0.1.1","原版插件，支持歌曲、专辑、歌单和歌手搜索","#fff1d6","#a95a00",'<path d="M2 16h3l2-7 3 12 4-17 3 20 3-13 2 5h4"/>',"Audiomack_0.1.1_12thNOV2026.js"],
+  ["Doctor","1.0.2","搜索 check，诊断音源、歌词和下载问题","#e1f7ee","#007953",'<rect x="3" y="4" width="22" height="20" rx="6"/><path d="M3 14h5l3-6 4 12 3-6h7"/>',"MusicFreeDoctor.js"]
 ];
 for(const [name,version,note,bg,color,icon,file=name+".js"] of rows){
   const row=document.createElement("article");
   row.className="row";
-  if(name==="Audiomack") row.id="audiomack";
+  row.id=name==="Youtube"?"youtube-plugin":name.toLowerCase();
   row.innerHTML='<div class="meta"><div class="logo" style="background:'+bg+';color:'+color+'"><svg viewBox="0 0 28 28" aria-hidden="true">'+icon+'</svg></div><div><h3>'+name+'<small>v'+version+'</small></h3><div class="note">'+note+'</div></div></div><div class="actions"><button>复制链接</button><a class="action" download href="'+release+file+'">下载 JS</a></div>';
   row.querySelector("button").onclick=()=>copy(release+file);
   row.querySelector("button").setAttribute("aria-label","复制 "+name+" 链接");

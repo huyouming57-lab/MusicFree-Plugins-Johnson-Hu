@@ -10,7 +10,7 @@ const { compare, live, markdown } = require("./verification/results.cjs");
 const baseline = require("./verification/baseline.json");
 const mode = process.argv[2] || "offline";
 const online = {
-  youtube: "youtube-online.cjs",
+  youtube: "tests/youtube-online.cjs",
   bilibili: "tests/live.cjs",
   matched: "tools/matched-live.cjs",
 };
@@ -159,7 +159,7 @@ async function main() {
   }
   if (mode !== "bench") {
     await step("sync", () => command(["tools/sync.cjs", "--check"]));
-    await step("contracts", () => command(["test.cjs"]));
+    await step("contracts", () => command(["tests/contracts.cjs"]));
   }
   if (doctor) return;
   await step("benchmark", async () => {
@@ -199,10 +199,10 @@ async function main() {
           const events = out
             .split(/\r?\n/)
             .filter((s) =>
-              /^(?:bilibili|Youtube|LRCLIB|lyric)-[a-z]+ PASS(?: aac \d+s \d+B [a-z]+)?$/.test(s),
+              /^(?:bilibili|Youtube|LRCLIB|lyric|Doctor|Audiomack)-[a-z]+ PASS(?: aac \d+s \d+B [a-z]+)?$/.test(s),
             );
           return {
-            status: code === 0 && events.length === 14 ? "PASS" : "FAIL",
+            status: code === 0 && events.length === 16 ? "PASS" : "FAIL",
             code,
             events,
             summary: reason || events.length + " checks",
@@ -216,7 +216,7 @@ async function main() {
         .filter((x) => x.endsWith(".test.cjs"))
         .sort()
         .map((x) => path.join(dir, x));
-    await step("regression", () => command([...flags, ...specs("."), ...specs("tests")], extra));
+    await step("regression", () => command([...flags, ...specs("tests")], extra));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     assert(!fs.existsSync(tmp));

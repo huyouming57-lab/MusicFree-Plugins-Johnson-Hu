@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const {plugins} = require("./plugins.json");
-const read = name => fs.readFileSync(path.join(__dirname,name+".js"),"utf8");
+const {plugins} = require("../plugins.json");
+const read = name => fs.readFileSync(path.join(__dirname,"..",name+".js"),"utf8");
 // Exercise the audio-only switch and streaming headers separately from stock downloads.
 const env = {mp4Quality:"off"};
 const http = {};

@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
-const code=fs.readFileSync(process.env.YOUTUBE_TEST_FILE||path.join(__dirname,"Youtube.js"),"utf8");
+const code=fs.readFileSync(process.env.YOUTUBE_TEST_FILE||path.join(__dirname,"..","Youtube.js"),"utf8");
 const id="testVid313b", base="https://cdn.googlevideo.com/videoplayback?attempt=";
 const ok=(n)=>({playabilityStatus:{status:"OK"},videoDetails:{videoId:id},streamingData:{adaptiveFormats:n?[{url:base+n,mimeType:"audio/mp4",bitrate:128000}]:[]}});
 const reload={playabilityStatus:{status:"ERROR",reason:"The page needs to be reloaded."}};

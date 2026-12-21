@@ -1,6 +1,6 @@
 # MusicFree Doctor 1.0.2 · 手机自检
 
-适用于 MusicFree Android v1.0.0。作者 Johnson Hu。已有 bilibili、Youtube 和 LRCLIB 可照常使用。Doctor 独立安装，原订阅不会自动安装它。
+适用于 MusicFree Android v1.0.0。作者 Johnson Hu。已有 bilibili、Youtube 和 LRCLIB 可照常使用。[五款订阅](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site)已包含 Doctor。原三款和四款订阅不会自动添加它，可按下面步骤单独安装。
 
 ## 安装和复制报告
 

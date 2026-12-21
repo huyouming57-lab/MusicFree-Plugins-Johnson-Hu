@@ -55,8 +55,15 @@ const expanded={name:"MusicFree · Johnson Hu + Audiomack",plugins:[...standard.
   name:"Audiomack",version:"0.1.1",author:"Johnson Hu",
   url:new URL("Audiomack_0.1.1_12thNOV2026.js",standard.plugins[0].url).href
 }]};
-const targetFeed="plugins-4.json";
-const feedText=JSON.stringify(expanded,null,2)+"\n";
-if(check){
-  if(fs.readFileSync(targetFeed,"utf8")!==feedText)throw Error("Run node tools/sync.cjs to refresh "+targetFeed);
-}else fs.writeFileSync(targetFeed,feedText);
+const doctorVersion=read("tools/doctor-core").match(/^const version="(\d+\.\d+\.\d+)";/m);
+if(!doctorVersion)throw Error("Check Doctor version");
+const complete={name:"MusicFree · Johnson Hu · 五款插件",plugins:[...expanded.plugins,{
+  name:"Doctor",version:doctorVersion[1],author:"Johnson Hu",
+  url:new URL("MusicFreeDoctor.js",standard.plugins[0].url).href
+}]};
+for(const [file,feed] of [["plugins-4.json",expanded],["plugins-5.json",complete]]){
+  const text=JSON.stringify(feed,null,2)+"\n";
+  if(check){
+    if(fs.readFileSync(file,"utf8")!==text)throw Error("Run node tools/sync.cjs to refresh "+file);
+  }else fs.writeFileSync(file,text);
+}

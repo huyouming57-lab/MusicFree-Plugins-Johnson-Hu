@@ -1,7 +1,7 @@
 name: MusicFree
 on:
   push:
-    branches: [main, feature/musicfree-issue-1]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
