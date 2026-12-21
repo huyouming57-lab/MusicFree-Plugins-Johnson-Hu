@@ -44,6 +44,7 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 @media(max-width:740px){.hero p{max-width:80%}.row{padding-block:18px}}
 @media(max-width:480px){.hero p{max-width:96%}.hero .record{right:-148px;top:-88px}.hero button{padding-inline:16px}.actions>*{padding-inline:10px}.hero a{display:inline-block;margin:8px 0 0 10px}footer{flex-wrap:wrap}}
 @media(max-width:375px){.hero{padding:24px 16px}.hero a{margin-left:6px}.hero button{padding-inline:12px}.row .meta{gap:10px}}
+.migration{margin:18px 4px 0;color:#49495c}.migration strong{color:#40299b}
 </style>
 <main>
 <header><b><i>▮▏▍</i>MusicFree</b><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu">GitHub 仓库</a></header>
@@ -51,6 +52,7 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h1>MusicFree 插件站</h1>
 <p>一次安装 bilibili、YouTube、Audiomack 三个音源、LRCLIB 同步歌词和 Doctor 故障诊断。</p>
 <button id="copy">复制五款订阅地址</button><a href="#install">如何导入</a></div>
+<p class="migration"><strong>旧用户请更新订阅地址</strong>　复制新地址，在「订阅源管理」添加并同步。确认成功后再停用旧地址，无需删除歌单。</p>
 <h2>单独安装</h2>
 <section id="list"></section>
 <p class="tip">已经装好四款？单独添加 Doctor 即可。在 MusicFree 搜索 <code>check</code>，选择 Doctor 查看结果。<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/docs/DOCTOR.md">查看诊断说明</a></p>
@@ -58,10 +60,10 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <section id="install">
 <details open><summary>如何导入五款插件？</summary>
 <ol><li>点击页面顶部的「复制五款订阅地址」。</li><li>打开 MusicFree 的「插件管理」，在「订阅源管理」里添加地址并同步。也可在「添加插件」中选择「从网络地址安装」。</li><li>只装某一款时，复制对应链接，或下载 JS 后从本地安装。</li></ol></details>
-<details open><summary>保留原订阅</summary>
-<p>四款包含三个音源和 LRCLIB。三款包含 bilibili、YouTube 和 LRCLIB。已使用五款订阅时无需再添加。</p>
+<details open><summary>三款和四款订阅</summary>
+<p>四款包含三个音源和 LRCLIB。三款包含 bilibili、YouTube 和 LRCLIB。三种订阅任选一种即可。</p>
 <div class="other"><button id="four">复制四款订阅地址</button><button id="stable">复制三款订阅地址</button></div></details>
-<details><summary>如何恢复旧版？</summary><p>暂停订阅同步，备份歌单。从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3d83e7ee68b4530fc6dd5e98f976fab69987ac07">上一版</a>下载两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</p></details>
+<details><summary>如何恢复旧版？</summary><p>暂停订阅同步，备份歌单。从<a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3f47082a39042b3f879cf30766e846cd6e058c67">上一版</a>下载两个音源 JS，以本地文件安装。应用可能跳过低版本更新。</p></details>
 <details><summary>哪些功能已经验证？</summary><p>四档选源、完整解码和歌词跳转均有模拟测试。在线报告单独记录各平台的实测结果。测试服务器可能遇到 YouTube 真人验证，手机实际出声和断网复播仍需在设备上确认。</p>
 <p><a href="https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/blob/main/docs/TEST_REPORT.md">查看实测数据</a></p></details>
 <details><summary>歌词与隐私</summary><p>音源插件会向 LRCLIB 查询候选曲名。可将 <code>autoLyric</code> 设为 <code>false</code> 关闭。用 <code>offsetMs</code> 调整时间，正值延后。请勿提供密码或 Cookie。仅播放和下载你有权使用的内容。</p></details>
@@ -69,7 +71,7 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 <h2>播放与下载</h2>
 <section id="playback">
 <h3>在 App 里直接选音质</h3>
-<p>下列设置适用于 Youtube 和 bilibili 4.5.0。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
+<p>下列设置适用于 Youtube 和 bilibili 4.5.1。在「设置」的「下载」中选择音质。取消之前失败的任务，再新建一条下载，避免沿用旧设置。</p>
 <div class="choices">
 <div><strong>省空间模式</strong><p>两个音源默认先选原生 MP3，再选纯音频 M4A、其他纯音频。同格式按 App 音质选择。需要视频时优先选较小的有声文件，可能降低音质。要恢复原选源顺序，请在相应插件设置中将 <code>saveSpace</code> 填为 <code>false</code>。</p></div>
 <div><strong>YouTube 缺地址时</strong><p>默认向 bilibili 搜索公开歌手和歌名。仅接受版本相符、时长相差不超过 2 秒的唯一匹配。播放和下载都可能来自 bilibili，录音可能不同。关闭请在 Youtube 插件设置中将 <code>biliFallback</code> 填为 <code>false</code>。</p></div>
@@ -86,7 +88,8 @@ code{font-size:.96em;overflow-wrap:anywhere}#playback .notice{font-size:.94rem;c
 </main><div role="status" id="notice"></div>
 <script>
 const base="https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/";
-const release=base+"main/";
+const release=base+"main/plugins/";
+const feeds=base+"main/subscriptions/";
 let timer;
 async function copy(url){
   try{
@@ -97,9 +100,9 @@ async function copy(url){
     timer=setTimeout(()=>notice.textContent="",2300);
   }catch{window.prompt("请长按复制链接",url)}
 }
-document.querySelector("#copy").onclick=()=>copy(release+"plugins-5.json");
-document.querySelector("#four").onclick=()=>copy(release+"plugins-4.json");
-document.querySelector("#stable").onclick=()=>copy(release+"plugins.json");
+document.querySelector("#copy").onclick=()=>copy(feeds+"plugins-5.json");
+document.querySelector("#four").onclick=()=>copy(feeds+"plugins-4.json");
+document.querySelector("#stable").onclick=()=>copy(feeds+"plugins.json");
 const video=document.querySelector("#video"), openVideo=document.querySelector("#openVideo");
 function officialId(text){
   if(/^[\w-]{11}$/.test(text)) return text;
@@ -122,11 +125,11 @@ video.addEventListener("input",()=>{
       text ? "请检查视频 ID 或官方 HTTPS 链接。" : "";
 });
 const rows=[
-  ["bilibili","4.5.0","搜索、播放和下载，支持分 P 视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
-  ["Youtube","4.5.0","搜索、播放和下载，可关闭跨站同曲匹配","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
-  ["LRCLIB","3.1.0","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>'],
+  ["bilibili","4.5.1","搜索、播放和下载，支持分 P 视频","#e4f6ff","#0275b8",'<rect x="3" y="7" width="22" height="17" rx="5"/><path d="M8 3l4 4m8-4-4 4M9 14v3m10-3v3"/>'],
+  ["Youtube","4.5.1","搜索、播放和下载，可关闭跨站同曲匹配","#ffeceb","#e52237",'<rect x="2" y="6" width="24" height="16" rx="5" fill="currentColor"/><path d="M12 10l6 4-6 4z" fill="white" stroke="white"/>'],
+  ["LRCLIB","3.1.1","匹配同步歌词，支持毫秒偏移","#eeeaff","#6147cc",'<path d="M4 12v4m5-9v14m5-18v22m5-17v12m5-8v4"/>'],
   ["Audiomack","0.1.1","原版插件，支持歌曲、专辑、歌单和歌手搜索","#fff1d6","#a95a00",'<path d="M2 16h3l2-7 3 12 4-17 3 20 3-13 2 5h4"/>',"Audiomack_0.1.1_12thNOV2026.js"],
-  ["Doctor","1.0.2","搜索 check，诊断音源、歌词和下载问题","#e1f7ee","#007953",'<rect x="3" y="4" width="22" height="20" rx="6"/><path d="M3 14h5l3-6 4 12 3-6h7"/>',"MusicFreeDoctor.js"]
+  ["Doctor","1.0.3","搜索 check，诊断音源、歌词和下载问题","#e1f7ee","#007953",'<rect x="3" y="4" width="22" height="20" rx="6"/><path d="M3 14h5l3-6 4 12 3-6h7"/>',"MusicFreeDoctor.js"]
 ];
 for(const [name,version,note,bg,color,icon,file=name+".js"] of rows){
   const row=document.createElement("article");

@@ -1,6 +1,6 @@
 # MusicFree 验证地图
 
-从[技能说明](../SKILL.md)的 Launch 与 Doctor 开始。在仓库根目录逐条执行。默认使用空设置、合成曲目 Band / Song、合成旧 ID 和固定中外文搜索集。app 模式需满足扩展依赖。在线模式用公开样片 Big Buck Bunny 和 LRCLIB 公开查询。禁止用备份填补缺失样本。
+从[技能说明](../SKILL.md)的 Launch 与 Doctor 开始。在仓库的 `dev/` 目录逐条执行。默认使用空设置、合成曲目 Band / Song、合成旧 ID 和固定中外文搜索集。app 模式需满足扩展依赖。在线模式用公开样片 Big Buck Bunny 和 LRCLIB 公开查询。禁止用备份填补缺失样本。
 
 | 入口 | 功能 |
 |---|---|

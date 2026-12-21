@@ -20,7 +20,7 @@ PR 跑 standard。主分支推送、每周检查还会独立跑两个原站。�
 
 ## 在本地运行
 
-在检出目录用 Node.js 24。日常只需第一组命令，不必安装 npm 依赖。
+使用 Node.js 24。从仓库根目录执行 `cd dev` 后再运行本文命令。报告保存在 `dev/artifacts/`。日常只需第一组命令，不必安装 npm 依赖。
 
 ```sh
 node tools/verify.cjs doctor
@@ -28,7 +28,7 @@ npm test
 node tools/verify.cjs bench
 ```
 
-做发布前检查时，安装 FFmpeg（含 ffprobe）和 curl，执行下列命令。若已有 [MusicFree v1.0.0](https://github.com/maotoumao/MusicFree/tree/v1.0.0) 源码，可以先把环境变量 `MUSICFREE_SRC` 设为该版本的 src 目录绝对路径。否则 app 模式自动获取八份上游文件，逐份验证 [SHA-256](../tools/verification/v1.0.0.sha256)，校验失败会停止相应集成检查。
+做发布前检查时，安装 FFmpeg（含 ffprobe）和 curl，执行下列命令。若已有 [MusicFree v1.0.0](https://github.com/maotoumao/MusicFree/tree/v1.0.0) 源码，可以先把环境变量 `MUSICFREE_SRC` 设为该版本的 src 目录绝对路径。否则 app 模式自动获取八份上游文件，逐份验证 [SHA-256](../dev/tools/verification/v1.0.0.sha256)，校验失败会停止相应集成检查。
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -51,8 +51,8 @@ node tools/verify.cjs app
 
 ## 日后如何比较
 
-1. 在动手前跑一次对应模式并保存报告。在独立分支修改代码，保持测试输入相同。独立文件有共享逻辑时按 [AGENTS.md](../AGENTS.md) 同步，正式检查只读校验同步状态。
-2. 重跑同一模式，对照耗时、请求数、失败阶段和返回质量。性能表的增减值相对 [baseline.json](../tools/verification/baseline.json)。任何场景变慢或请求数增加都会报警，即使别的场景变快。计时用虚拟时钟和固定 HTTP 延迟，包含插件等待策略，不反映手机首声时间或实际网速。
+1. 在动手前跑一次对应模式并保存报告。在独立分支修改代码，保持测试输入相同。独立文件有共享逻辑时按 [AGENTS.md](../dev/AGENTS.md) 同步，正式检查只读校验同步状态。
+2. 重跑同一模式，对照耗时、请求数、失败阶段和返回质量。性能表的增减值相对 [baseline.json](../dev/tools/verification/baseline.json)。任何场景变慢或请求数增加都会报警，即使别的场景变快。计时用虚拟时钟和固定 HTTP 延迟，包含插件等待策略，不反映手机首声时间或实际网速。
 3. 新 bug 先加一个能在旧代码失败的 `tests/*.test.cjs` 用例，修复后确认它通过。新用户路径同步写入[验证技能](../.cursor/skills/verify-musicfree/SKILL.md)的地图。不要提交个人样本或复制带密钥的日志。
 4. 性能基线不会自动覆盖。确需更新时，从已经验收的提交重新取三个 JS 和清单，用同一套 `node tools/verification/bench.cjs` 生成 rows，记录提交 SHA、版本与文件 SHA-256。逐项审阅变化，同时保留旧版对照。升级 App 时另核对上游源码差异和哈希。
 

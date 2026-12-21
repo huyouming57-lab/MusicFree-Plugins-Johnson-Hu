@@ -6,7 +6,7 @@
 
 ## 更新后怎么用
 
-1. 同步订阅，确认 **Youtube 和 bilibili 都为 4.5.0**。保留现有歌单和已下载文件。
+1. 旧的 GitHub 直链已停用。请从导入站复制新地址，添加并同步订阅，确认 **Youtube 和 bilibili 都为 4.5.1**。保留现有歌单和已下载文件。
 2. 打开「设置」→「下载」→「下载音质」，直接选低、标准、高或超高。**取消之前失败的任务并新建下载**，避免继续使用原先的音质或残留分片。
 3. 优先用 Wi-Fi 测试一首。原版播放与下载使用同一个插件接口，四档兼容意味着播放也可能传输视频。音质是全局设置，实际码率取决于原文件。
 
@@ -22,7 +22,7 @@
 
 MusicFree v1.0.0 根据文件头识别扩展名。有些 `.m4a` 是纯音频，有些包含画面。文件体积取决于时长和音视频总码率。插件只选择平台提供的音轨，不能从带画面的文件中拆出音轨，也不会转码或重命名。原生 MP3 不一定比 M4A 小。想减小体积，可以先试低档。
 
-[Doctor 1.0.2](DOCTOR.md) 可以预估大小，例如搜索 `check bili BV1Jy1UziEvn standard`。它使用默认设置。结果中 `AUDIO` 代表纯音频，能识别时会显示 MP3 或 M4A 和音频码率。`MP4` 表示有声视频回退。
+[Doctor 1.0.3](DOCTOR.md) 可以预估大小，例如搜索 `check bili BV1Jy1UziEvn standard`。它使用默认设置。结果中 `AUDIO` 代表纯音频，能识别时会显示 MP3 或 M4A 和音频码率。`MP4` 表示有声视频回退。
 
 ## 搜索与复播
 
@@ -47,7 +47,7 @@ MusicFree v1.0.0 根据文件头识别扩展名。有些 `.m4a` 是纯音频，�
 - 若以前将 `mp4Quality` 设成 `off`，清空或改成 `auto` 即可恢复兼容下载。
 - 将 `maxMp4MB` 填为 `100` 可排除大于 100 MB 的兼容 MP4，留空不限。所有候选都受此上限约束。若只要纯音频，设置 `mp4Quality` 为 `off`，原版下载可能再次出现 567。
 - 插件用音轨平均码率粗分档。低于 96 kbps 为低，96 起为标准，160 起为高，256 起为超高。未知码率保守标为低，DASH 使用平台音频带宽估计。多声道的总音频码率不代表每声道质量。应用可能继续尝试其他档，插件无法在原版中弹出逐曲确认。
-- 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后执行 `node tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
+- 想先看体积与音轨，可在安装[测试依赖](TEST_REPORT.md#复现)后从仓库根目录执行 `node dev/tools/audio-info.cjs BV1Jy1UziEvn high`。支持 BV、av 和视频链接。只读元数据和有限字节，不保存歌曲。链接需要额外访问视频详情，可能受限。
 
 ## Youtube 怎么选音源
 
@@ -69,7 +69,7 @@ MusicFree v1.0.0 根据文件头识别扩展名。有些 `.m4a` 是纯音频，�
 
 ## 回滚与可选补丁
 
-暂停订阅同步，备份后从[上一版 4.4.0](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3d83e7ee68b4530fc6dd5e98f976fab69987ac07)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。LRCLIB 没有变动。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
+暂停订阅同步，备份后从[上一版 4.5.0](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/tree/3f47082a39042b3f879cf30766e846cd6e058c67)下载两个音源 JS，以本地安装覆盖。自动更新可能跳过低版本。旧版内置更新链接已停用。检查原歌单、收藏与歌词关联后再恢复同步，同步将重新安装新版。
 
 [下载首请求及拖动](../patches/MusicFree-v1.0.0-download.patch) · [安全续传与仅清单提前结束](../patches/MusicFree-v1.0.0-safe-resume.patch) · [打开 YouTube 原视频](../patches/MusicFree-v1.0.0-youtube-open.patch)
 
@@ -81,7 +81,7 @@ MusicFree v1.0.0 根据文件头识别扩展名。有些 `.m4a` 是纯音频，�
 - 两个音源插件在取词时会向 lrclib.net 发送候选曲名，用时长和歌手等信息在本地筛选。可在各自插件变量将 `autoLyric` 设为 `false` 关闭。应用自身的相似歌词搜索由应用设置控制。手动使用 LRCLIB 时会提交搜索词或歌名与歌手。
 - 若视频有片头或版本不同，请在播放页手动关联歌词，按实际时长选版本。单曲用应用内歌词偏移校时。各插件的 `offsetMs` 单位为毫秒，正数延后，负数提前，修改后已缓存的歌词可能需重新获取。没有时间轴的文本无法逐行同步。
 - 仅在有权播放和下载时使用。下载取决于平台是否提供可用的媒体直链。YouTube 仅有 HLS 或 DASH 清单时可尝试播放，不能通过 v1.0.0 下载。登录、地区、版权、验证要求、限流、网络或接口变化均可能影响使用。插件不包含登录凭据。
-- 上游接口会变动，可通过订阅源更新。离线回归测试可运行 `node tests/contracts.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
+- 上游接口会变动，可通过订阅源更新。离线回归测试可从仓库根目录运行 `node dev/tests/contracts.cjs`，覆盖模拟搜索、音质切换、分 P、备用地址和歌词偏移。测试不代表真机或实时服务可用性。
 
 ## 应用下载补丁
 
@@ -98,8 +98,10 @@ git apply ../MusicFree-v1.0.0-download.patch
 
 ## 开发与验证
 
-[测试说明](VERIFICATION.md) · [测试报告](TEST_REPORT.md) · [回归规范](../AGENTS.md) · [GitHub Actions](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions)
+[测试说明](VERIFICATION.md) · [测试报告](TEST_REPORT.md) · [回归规范](../dev/AGENTS.md) · [GitHub Actions](https://github.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/actions)
+
+开发脚本和依赖集中在 [dev](../dev/)。从仓库根目录先执行 `cd dev`，以下命令均在该目录运行。
 
 - 在 LRCLIB 维护歌词解析和简繁数据，在 Youtube 维护歌词排序与自动查询。修改源文件后执行 `node tools/sync.cjs`，同步独立插件、Doctor 以及四款和五款订阅。
 - 执行 `npm test` 做离线回归。安装依赖后执行 `node tools/verify.cjs app`，用官方源码加载五款插件。
-- 执行 `node tools/site.cjs ../dist` 构建导入页。测试放在 `tests/`，可选 Android 源码补丁放在 `patches/`。
+- 执行 `node tools/site.cjs ../dist` 构建导入页。测试放在 `dev/tests/`，可选 Android 源码补丁放在仓库的 [patches](../patches/)。

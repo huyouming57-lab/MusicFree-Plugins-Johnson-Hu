@@ -1,0 +1,29 @@
+{
+  "name": "MusicFree · Johnson Hu + Audiomack",
+  "plugins": [
+    {
+      "name": "bilibili",
+      "version": "4.5.1",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins/bilibili.js"
+    },
+    {
+      "name": "Youtube",
+      "version": "4.5.1",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins/Youtube.js"
+    },
+    {
+      "name": "LRCLIB",
+      "version": "3.1.1",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins/LRCLIB.js"
+    },
+    {
+      "name": "Audiomack",
+      "version": "0.1.1",
+      "author": "Johnson Hu",
+      "url": "https://raw.githubusercontent.com/huyouming57-lab/MusicFree-Plugins-Johnson-Hu/main/plugins/Audiomack_0.1.1_12thNOV2026.js"
+    }
+  ]
+}

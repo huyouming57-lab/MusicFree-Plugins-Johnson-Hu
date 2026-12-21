@@ -9,7 +9,7 @@ description: 验证 MusicFree Android 插件的公开 JS 接口和订阅安装�
 
 ## Launch
 
-在仓库根目录用 Node.js 24。无常驻服务、端口、账号或种子数据库。空目录检出后即可运行 `node tools/verify.cjs offline`。首次运行会创建独立的报告目录。每个进程重新装入 JS、空设置与合成样本。无须启动手机或导入备份。
+使用 Node.js 24。从仓库根目录执行 `cd dev`，此技能和功能地图中的命令均在 `dev/` 执行。发布文件位于根目录的 `plugins/` 和 `subscriptions/`。无常驻服务、端口、账号或种子数据库。空目录检出后即可运行 `node tools/verify.cjs offline`。首次运行会创建独立的报告目录。每个进程重新装入 JS、空设置与合成样本。无须启动手机或导入备份。
 
 若要验证官方选源和歌词滚动，先安装 FFmpeg（包括 ffprobe）、curl，执行 `npm ci --ignore-scripts --no-audit --no-fund`。依赖装好后再启动检查，不要和同一目录的测试并行安装。已备好官方源码时，将 `MUSICFREE_SRC` 指向 v1.0.0 的 src 目录。未指定时 app 模式通过 curl 获取八份文件，逐份验 SHA-256。只有校验通过才加载。
 

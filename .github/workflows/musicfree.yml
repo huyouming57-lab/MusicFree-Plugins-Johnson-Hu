@@ -20,6 +20,9 @@ jobs:
     name: verify / ${{ matrix.profile }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dev
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +70,7 @@ jobs:
         with:
           name: musicfree-${{ matrix.profile }}-${{ github.run_attempt }}
           path: |
-            artifacts/*/report.md
-            artifacts/*/report.json
+            dev/artifacts/*/report.md
+            dev/artifacts/*/report.json
           if-no-files-found: warn
           retention-days: 14

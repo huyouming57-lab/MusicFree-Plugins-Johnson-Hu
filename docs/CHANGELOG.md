@@ -1,5 +1,11 @@
 # 更新记录
 
+## 插件和订阅地址迁移
+
+- 五个 JS 位于 `plugins/`，三份订阅位于 `subscriptions/`。原根目录直链已停用。请从[导入站](https://johnson-hu-musicfree-plugins.edgyhorse32.chatgpt.site/)复制新订阅并同步。
+- bilibili 和 Youtube 更新至 4.5.1、LRCLIB 更新至 3.1.1、Doctor 更新至 1.0.3，以便重新安装后使用新的更新地址。Audiomack 0.1.1 保留原始文件。平台名称、歌曲 ID 和音源选择逻辑不变。
+- 测试、构建工具和 npm 配置统一放入 `dev/`。命令和使用方式见[验证说明](VERIFICATION.md)。
+
 ## 五款插件统一导入
 
 - 导入站新增 Doctor，可以复制五款订阅地址，或分别下载原版 JS。三款和四款订阅地址不变。
